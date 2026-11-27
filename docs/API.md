@@ -24,12 +24,12 @@ Erreurs : `400 {"detail": "message"}` (règle métier ou validation), `404 {"det
 
 | Méthode | Route | Corps | Réponse | Rôle |
 |---|---|---|---|---|
-| GET | `/google/status` | | `GoogleStatusOut` | `configured` (clés présentes), `connected`, e-mail, dernière synchro, `pending_sync` |
+| GET | `/google/status` | | `GoogleStatusOut` | `configured` (clés présentes), `connected`, `reconnect_required` (autorisation Google expirée ou retirée), e-mail, dernière synchro, `pending_sync` |
 | GET | `/google/connect` | | `{"url"}` | URL d'autorisation Google (pose un `state` en session) ; 400 si non configuré |
 | GET | `/google/callback?code&state` | | redirection | Retour de Google → `APP_URL/agenda?google=connected\|refused\|bad_state\|error` |
 | POST | `/google/disconnect` | | `204` | Oublie le compte et les identifiants d'événements |
-| POST | `/agenda/sync?force=false` | | `SyncOut` | Pousse les plannings : `created`, `updated`, `deleted`, `unchanged`, `errors[]`. `force` réécrit tout |
-| GET | `/agenda/events?start&end` | | `AgendaOut` | Événements de tous les calendriers visibles entre `start` (inclus) et `end` (exclu, 62 jours max) |
+| POST | `/agenda/sync?force=false` | | `SyncOut` | Pousse les plannings : `created`, `updated`, `deleted`, `unchanged`, `errors[]`. `force` réécrit tout ; 409 si l'autorisation Google a expiré |
+| GET | `/agenda/events?start&end` | | `AgendaOut` | Événements de tous les calendriers visibles entre `start` (inclus) et `end` (exclu, 62 jours max) ; 409 si l'autorisation Google a expiré |
 
 `StreakIn` / `StreakOut` portent aussi le planning : `schedule_weekdays` (0 = lundi … 6 = dimanche),
 `schedule_time` (`"HH:MM:SS"` ou null), `schedule_duration`, `reminder_minutes`, et en sortie

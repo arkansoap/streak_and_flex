@@ -19,7 +19,7 @@ from django.utils import timezone
 
 from streaks.models import Period, Streak
 
-from .google import CalendarClient, GoogleError, NotFound
+from .google import CalendarClient, GoogleError, NotFound, ReconnectRequired
 from .models import GoogleAccount
 
 WEEKDAY_CODES = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
@@ -111,7 +111,8 @@ def sync_streaks(client: CalendarClient, force: bool = False) -> SyncResult:
     - streak actif avec planning et sans événement → création ;
     - streak modifié depuis la dernière synchro (ou `force`) → mise à jour ;
     - streak archivé ou sans planning mais avec un événement → suppression.
-    Les erreurs sont isolées par streak : un échec n'empêche pas les autres.
+    Les erreurs sont isolées par streak : un échec n'empêche pas les autres. Seule
+    `ReconnectRequired` remonte : sans autorisation valide, aucun streak ne passera.
     """
     result = SyncResult()
     calendar_id = ensure_calendar(client)
@@ -146,6 +147,8 @@ def sync_streaks(client: CalendarClient, force: bool = False) -> SyncResult:
             Streak.objects.filter(pk=streak.pk).update(
                 google_event_id=streak.google_event_id, google_synced_at=streak.google_synced_at
             )
+        except ReconnectRequired:
+            raise
         except GoogleError as exc:
             result.errors.append(f"{streak.name} : {exc}")
     account = client.account
@@ -203,6 +206,8 @@ def fetch_agenda(
                 if item.get("status") == "cancelled":
                     continue
                 events.append(_normalize(item, calendar))
+        except ReconnectRequired:
+            raise
         except GoogleError:
             continue
     events.sort(key=lambda e: (e.start[:10], not e.all_day, e.start))
@@ -219,24 +224,34 @@ def fetch_agenda(
 
 
 def connect_account(token_data: dict, transport=None) -> GoogleAccount:
-    """Enregistre (ou remplace) le compte connecté à partir de la réponse d'échange de jeton."""
+    """Enregistre le compte connecté à partir de la réponse d'échange de jeton.
+
+    Reconnexion du même compte (autorisation expirée, par exemple) : on garde le
+    calendrier dédié, le résumé de la dernière synchro et les identifiants d'événements
+    des streaks, sinon la synchro suivante recréerait tous les créneaux en double.
+    Autre compte : on repart de zéro, ces identifiants n'y désignent rien.
+    """
     refresh = token_data.get("refresh_token")
     if not refresh:
         raise GoogleError(
             "Google n'a pas renvoyé de refresh_token : révoque l'accès de l'app dans ton compte "
             "Google puis reconnecte-toi."
         )
-    GoogleAccount.objects.all().delete()
     account = GoogleAccount(
-        email="",
         refresh_token=refresh,
         access_token=token_data.get("access_token", ""),
         access_token_expires_at=timezone.now()
         + timedelta(seconds=int(token_data.get("expires_in", 3600))),
     )
+    account.email = CalendarClient(account, transport).primary_calendar().get("id", "")
+    previous = GoogleAccount.current()
+    same_account = bool(previous and account.email and previous.email == account.email)
+    if same_account:
+        account.calendar_id = previous.calendar_id
+        account.last_sync_at = previous.last_sync_at
+        account.last_sync_summary = previous.last_sync_summary
+    GoogleAccount.objects.all().delete()
     account.save()
-    client = CalendarClient(account, transport)
-    account.email = client.primary_calendar().get("id", "")
-    account.save(update_fields=["email"])
-    Streak.objects.update(google_event_id="", google_synced_at=None)
+    if not same_account:
+        Streak.objects.update(google_event_id="", google_synced_at=None)
     return account

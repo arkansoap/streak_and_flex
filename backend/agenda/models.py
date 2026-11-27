@@ -19,6 +19,10 @@ class GoogleAccount(models.Model):
     calendar_id = models.CharField(
         max_length=255, blank=True, help_text="Identifiant du calendrier dédié aux streaks."
     )
+    reconnect_required = models.BooleanField(
+        default=False,
+        help_text="Google a refusé le jeton de rafraîchissement : il faut reconnecter le compte.",
+    )
     connected_at = models.DateTimeField(auto_now_add=True)
     last_sync_at = models.DateTimeField(null=True, blank=True)
     last_sync_summary = models.JSONField(

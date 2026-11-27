@@ -5,6 +5,10 @@ Le flux OAuth : le front demande `GET /google/connect`, reçoit l'URL Google, y 
 le navigateur ; Google revient sur `GET /google/callback` qui stocke les jetons puis
 redirige vers la page Agenda du front. Le `state` en session protège contre un
 callback forgé.
+
+Quand Google n'accepte plus le jeton de rafraîchissement, `/agenda/*` répond 409 et
+`/google/status` porte `reconnect_required` : le front propose alors de se reconnecter.
+(Pas de 401 : derrière le nginx de prod il rouvrirait la fenêtre de mot de passe.)
 """
 
 import secrets
@@ -36,6 +40,7 @@ def status(request: HttpRequest):
     return {
         "configured": google.is_configured(),
         "connected": account is not None,
+        "reconnect_required": bool(account and account.reconnect_required),
         "email": account.email if account else "",
         "calendar_name": settings.GOOGLE_CALENDAR_NAME,
         "calendar_id": account.calendar_id if account else "",
@@ -89,7 +94,7 @@ def _client() -> google.CalendarClient | None:
 
 @agenda_router.post(
     "/sync",
-    response={200: SyncOut, 400: Detail, 502: Detail},
+    response={200: SyncOut, 400: Detail, 409: Detail, 502: Detail},
     summary="Pousse les plannings vers Google Agenda",
 )
 def sync(request: HttpRequest, force: bool = Query(False)):
@@ -98,13 +103,15 @@ def sync(request: HttpRequest, force: bool = Query(False)):
         return Status(400, {"detail": "Aucun compte Google connecté."})
     try:
         return services.sync_streaks(client, force=force).as_dict()
+    except google.ReconnectRequired as exc:
+        return Status(409, {"detail": str(exc)})
     except google.GoogleError as exc:
         return Status(502, {"detail": str(exc)})
 
 
 @agenda_router.get(
     "/events",
-    response={200: AgendaOut, 400: Detail, 502: Detail},
+    response={200: AgendaOut, 400: Detail, 409: Detail, 502: Detail},
     summary="Événements de tous les calendriers sur une plage",
 )
 def events(request: HttpRequest, start: date = Query(...), end: date = Query(...)):
@@ -115,6 +122,8 @@ def events(request: HttpRequest, start: date = Query(...), end: date = Query(...
         return Status(400, {"detail": "Plage invalide (au plus 62 jours, fin après début)."})
     try:
         calendars, items = services.fetch_agenda(client, start, end)
+    except google.ReconnectRequired as exc:
+        return Status(409, {"detail": str(exc)})
     except google.GoogleError as exc:
         return Status(502, {"detail": str(exc)})
     return {

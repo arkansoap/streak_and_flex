@@ -8,6 +8,7 @@ from ninja import Schema
 class GoogleStatusOut(Schema):
     configured: bool
     connected: bool
+    reconnect_required: bool
     email: str
     calendar_name: str
     calendar_id: str

@@ -50,11 +50,29 @@ l'appareil (`localStorage`), pas côté serveur.
 
 Puis dans l'app : page Agenda › « Se connecter avec Google » › accepter › « Synchroniser ».
 
+## Autorisation expirée ou retirée
+
+Quand Google refuse le jeton de rafraîchissement (`invalid_grant`), le compte est marqué
+`reconnect_required` : la page Agenda remplace la grille par un panneau « Connexion Google
+expirée » avec un bouton **Se reconnecter avec Google**, et l'app ne sollicite plus Google
+tant que ce n'est pas fait. Reconnecter le **même** compte conserve le calendrier dédié et
+les événements déjà créés (aucun doublon) ; connecter un autre compte repart de zéro.
+
+Causes possibles côté Google :
+
+- l'app OAuth est en mode *Test* : les jetons n'y vivent que sept jours. Vérifier dans la
+  console Google Cloud, **Google Auth Platform › Audience** (anciennement « Écran de
+  consentement OAuth ») : l'état de publication doit être *En production* (étape 4
+  ci-dessus). Se reconnecter après la publication : un jeton délivré en mode *Test*
+  garde sa durée de sept jours ;
+- l'accès a été retiré dans https://myaccount.google.com/permissions ;
+- le jeton n'a pas servi pendant six mois.
+
 ## Côté code
 
 - `backend/agenda/google.py` : client REST minimal (OAuth, rafraîchissement du jeton,
-  calendriers, événements). Pas de SDK Google : dix appels suffisent et ils se testent
-  avec `httpx.MockTransport`.
+  calendriers, événements ; `ReconnectRequired` quand le jeton de rafraîchissement est
+  refusé). Pas de SDK Google : dix appels suffisent et ils se testent avec `httpx.MockTransport`.
 - `backend/agenda/services.py` : `event_body()` (planning → événement récurrent, règle
   RRULE), `sync_streaks()` (création / mise à jour / suppression, erreurs isolées par
   streak), `fetch_agenda()` (lecture de tous les calendriers visibles).

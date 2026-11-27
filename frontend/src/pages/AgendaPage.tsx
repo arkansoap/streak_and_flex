@@ -91,7 +91,9 @@ export function AgendaPage() {
           const grid = monthGrid(anchor);
           return { start: grid[0][0], end: addDays(grid[grid.length - 1][6], 1) };
         })();
-  const connected = status.data?.connected ?? false;
+  // « connecté » = un compte est enregistré ET Google accepte encore son autorisation.
+  // Quand elle a expiré, on n'interroge plus l'agenda : seul le panneau de reconnexion reste.
+  const connected = (status.data?.connected ?? false) && !status.data?.reconnect_required;
   const agenda = useAgenda(range.start, range.end, connected);
 
   const googleMessage = params.get("google");
@@ -336,6 +338,26 @@ function ConnectionPanel({
         <button type="button" className="btn btn-primary" onClick={() => startGoogleConnect()}>
           Se connecter avec Google
         </button>
+      </section>
+    );
+  }
+
+  if (s.reconnect_required) {
+    return (
+      <section className="panel connect">
+        <h2>Connexion Google expirée</h2>
+        <p className="muted">
+          Google n'accepte plus l'autorisation donnée à l'app pour <strong>{s.email}</strong> (expirée ou retirée).
+          Reconnecte ce compte : le calendrier « {s.calendar_name} » et les créneaux déjà créés sont repris tels quels.
+        </p>
+        <div className="actions">
+          <button type="button" className="btn btn-primary" onClick={() => startGoogleConnect()}>
+            Se reconnecter avec Google
+          </button>
+          <button type="button" className="btn btn-danger" onClick={onDisconnect}>
+            Déconnecter
+          </button>
+        </div>
       </section>
     );
   }

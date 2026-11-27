@@ -162,6 +162,126 @@ def test_client_refreshes_expired_token(settings):
     assert account.access_token == "fresh"
 
 
+def _dead_token_transport(seen: list) -> httpx.MockTransport:
+    """Google tel qu'il répond quand le refresh_token est expiré ou révoqué."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.host)
+        return httpx.Response(
+            400,
+            json={
+                "error": "invalid_grant",
+                "error_description": "Token has been expired or revoked.",
+            },
+        )
+
+    return httpx.MockTransport(handler)
+
+
+@pytest.mark.django_db
+def test_dead_refresh_token_asks_for_reconnection(settings):
+    settings.GOOGLE_CLIENT_ID, settings.GOOGLE_CLIENT_SECRET = "id", "secret"
+    account = GoogleAccount.objects.create(
+        email="a@b.c", refresh_token="dead", access_token_expires_at=timezone.now()
+    )
+    seen = []
+    c = google.CalendarClient(account, transport=_dead_token_transport(seen))
+    with pytest.raises(google.ReconnectRequired):
+        c.list_calendars()
+    account.refresh_from_db()
+    assert account.reconnect_required is True
+    # Une fois le refus mémorisé, on ne sollicite plus Google.
+    with pytest.raises(google.ReconnectRequired):
+        c.list_calendars()
+    assert seen == ["oauth2.googleapis.com"]
+
+
+@pytest.mark.django_db
+def test_other_token_refusal_is_not_a_reconnection(settings):
+    settings.GOOGLE_CLIENT_ID, settings.GOOGLE_CLIENT_SECRET = "id", "secret"
+    account = GoogleAccount.objects.create(email="a@b.c", refresh_token="r")
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(401, json={"error": "invalid_client"})
+    )
+    with pytest.raises(google.TokenRefused) as caught:
+        google.CalendarClient(account, transport=transport).list_calendars()
+    assert not isinstance(caught.value, google.ReconnectRequired)
+    account.refresh_from_db()
+    assert account.reconnect_required is False
+
+
+@pytest.mark.django_db
+def test_revoked_access_token_is_refreshed_once(settings):
+    settings.GOOGLE_CLIENT_ID, settings.GOOGLE_CLIENT_SECRET = "id", "secret"
+    account = GoogleAccount.objects.create(
+        email="a@b.c",
+        refresh_token="r",
+        access_token="revoked",
+        access_token_expires_at=timezone.now() + timedelta(hours=1),
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "oauth2.googleapis.com":
+            return httpx.Response(200, json={"access_token": "fresh", "expires_in": 3600})
+        if request.headers["Authorization"] == "Bearer revoked":
+            return httpx.Response(401, json={"error": {"code": 401}})
+        return httpx.Response(200, json={"items": []})
+
+    c = google.CalendarClient(account, transport=httpx.MockTransport(handler))
+    assert c.list_calendars() == []
+    account.refresh_from_db()
+    assert account.access_token == "fresh"
+
+
+@pytest.mark.django_db
+def test_api_answers_409_and_status_flags_reconnection(settings, monkeypatch):
+    settings.GOOGLE_CLIENT_ID, settings.GOOGLE_CLIENT_SECRET = "id", "secret"
+    account = GoogleAccount.objects.create(
+        email="a@b.c", refresh_token="dead", access_token_expires_at=timezone.now()
+    )
+    transport = _dead_token_transport([])
+    monkeypatch.setattr(
+        "agenda.api._client", lambda: google.CalendarClient(account, transport=transport)
+    )
+    r = client.get("/agenda/events?start=2026-11-16&end=2026-11-23")
+    assert r.status_code == 409
+    assert "reconnecte" in r.json()["detail"]
+    assert client.post("/agenda/sync").status_code == 409
+    status = client.get("/google/status").json()
+    assert status["connected"] is True and status["reconnect_required"] is True
+
+
+def _primary_calendar_transport(email: str) -> httpx.MockTransport:
+    return httpx.MockTransport(lambda request: httpx.Response(200, json={"id": email}))
+
+
+TOKENS = {"refresh_token": "new", "access_token": "tok", "expires_in": 3600}
+
+
+@pytest.mark.django_db
+def test_reconnecting_same_account_keeps_calendar_and_events():
+    GoogleAccount.objects.create(
+        email="a@b.c", refresh_token="dead", calendar_id="cal-1", reconnect_required=True
+    )
+    streak = make_streak(google_event_id="ev-1", google_synced_at=timezone.now())
+    account = services.connect_account(TOKENS, _primary_calendar_transport("a@b.c"))
+    assert GoogleAccount.objects.count() == 1
+    assert account.refresh_token == "new" and account.reconnect_required is False
+    assert account.calendar_id == "cal-1"
+    streak.refresh_from_db()
+    assert streak.google_event_id == "ev-1"
+
+
+@pytest.mark.django_db
+def test_connecting_another_account_starts_from_scratch():
+    GoogleAccount.objects.create(email="a@b.c", refresh_token="old", calendar_id="cal-1")
+    streak = make_streak(google_event_id="ev-1", google_synced_at=timezone.now())
+    account = services.connect_account(TOKENS, _primary_calendar_transport("autre@b.c"))
+    assert account.email == "autre@b.c" and account.calendar_id == ""
+    streak.refresh_from_db()
+    assert streak.google_event_id == "" and streak.google_synced_at is None
+
+
 @pytest.mark.django_db
 def test_status_and_connect_without_config(settings):
     settings.GOOGLE_CLIENT_ID = ""

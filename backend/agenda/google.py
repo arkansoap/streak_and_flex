@@ -25,8 +25,34 @@ API_URL = "https://www.googleapis.com/calendar/v3"
 SCOPE = "https://www.googleapis.com/auth/calendar"
 
 
+RECONNECT_MESSAGE = (
+    "Google n'accepte plus l'autorisation donnée à l'app (expirée ou révoquée) : "
+    "reconnecte le compte Google."
+)
+
+
 class GoogleError(Exception):
     """Erreur renvoyée par Google ou configuration manquante ; l'API la rend en 502/400."""
+
+
+class TokenRefused(GoogleError):
+    """Refus du point de jeton OAuth ; `code` est le champ `error` de la réponse.
+
+    Le code distingue ce qui est définitif (`invalid_grant` : le jeton présenté est mort)
+    de ce qui relève de la configuration (`invalid_client`, `redirect_uri_mismatch`…).
+    """
+
+    def __init__(self, message: str, code: str = ""):
+        super().__init__(message)
+        self.code = code
+
+
+class ReconnectRequired(GoogleError):
+    """Le refresh_token n'est plus accepté : seul un nouveau passage par l'écran Google répare.
+
+    Cas typiques : app OAuth restée en mode « Test » (jetons valables sept jours), accès
+    retiré dans le compte Google, jeton inutilisé pendant six mois. L'API la rend en 409.
+    """
 
 
 def is_configured() -> bool:
@@ -66,7 +92,12 @@ def _token_request(data: dict[str, str], transport: httpx.BaseTransport | None =
             },
         )
     if response.status_code != 200:
-        raise GoogleError(f"Échange de jeton refusé par Google : {response.text[:200]}")
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        code = body.get("error", "") if isinstance(body, dict) else ""
+        raise TokenRefused(f"Échange de jeton refusé par Google : {response.text[:200]}", code)
     return response.json()
 
 
@@ -90,7 +121,15 @@ class CalendarClient:
         self.transport = transport
 
     def _ensure_token(self) -> str:
+        """Jeton d'accès valide, rafraîchi au besoin.
+
+        Un refus `invalid_grant` est définitif : on le mémorise sur le compte
+        (`reconnect_required`) pour ne plus solliciter Google à chaque affichage et pour
+        que l'interface propose la reconnexion.
+        """
         acc = self.account
+        if acc.reconnect_required:
+            raise ReconnectRequired(RECONNECT_MESSAGE)
         margin = timezone.now() + timedelta(seconds=60)
         if (
             acc.access_token
@@ -98,9 +137,16 @@ class CalendarClient:
             and acc.access_token_expires_at > margin
         ):
             return acc.access_token
-        data = _token_request(
-            {"refresh_token": acc.refresh_token, "grant_type": "refresh_token"}, self.transport
-        )
+        try:
+            data = _token_request(
+                {"refresh_token": acc.refresh_token, "grant_type": "refresh_token"}, self.transport
+            )
+        except TokenRefused as exc:
+            if exc.code != "invalid_grant":
+                raise
+            acc.reconnect_required = True
+            acc.save(update_fields=["reconnect_required"])
+            raise ReconnectRequired(RECONNECT_MESSAGE) from exc
         acc.access_token = data["access_token"]
         acc.access_token_expires_at = timezone.now() + timedelta(
             seconds=int(data.get("expires_in", 3600))
@@ -108,12 +154,24 @@ class CalendarClient:
         acc.save(update_fields=["access_token", "access_token_expires_at"])
         return acc.access_token
 
-    def request(self, method: str, path: str, **kwargs: Any) -> dict:
+    def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         token = self._ensure_token()
         with httpx.Client(transport=self.transport, timeout=20) as client:
-            response = client.request(
+            return client.request(
                 method, f"{API_URL}{path}", headers={"Authorization": f"Bearer {token}"}, **kwargs
             )
+
+    def request(self, method: str, path: str, **kwargs: Any) -> dict:
+        """Appel REST ; un 401 fait jeter le jeton d'accès et retenter une fois.
+
+        Un accès retiré côté Google invalide le jeton d'accès avant son heure : le
+        second essai passe par le rafraîchissement, qui tranche (nouveau jeton ou
+        `ReconnectRequired`).
+        """
+        response = self._send(method, path, **kwargs)
+        if response.status_code == 401:
+            self.account.access_token = ""
+            response = self._send(method, path, **kwargs)
         if response.status_code == 404:
             raise NotFound(path)
         if response.status_code >= 400:

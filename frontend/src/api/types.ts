@@ -87,6 +87,8 @@ export interface CheckIn {
 export interface GoogleStatus {
   configured: boolean;
   connected: boolean;
+  /** Google n'accepte plus l'autorisation : le compte est connu mais il faut repasser par l'écran Google. */
+  reconnect_required: boolean;
   email: string;
   calendar_name: string;
   calendar_id: string;

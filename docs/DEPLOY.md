@@ -26,7 +26,7 @@ GOOGLE_CLIENT_SECRET=...
 ```
 
 Relancer `scripts/deploy.sh` : il demande un identifiant et un mot de passe pour l'accès web
-(`docker/htpasswd`, hors git), construit les images, démarre, migre, vérifie `/api/health`.
+(`docker/htpasswd`, hors git), construit les images, migre, démarre, vérifie `/api/health`.
 
 Compte admin Django (optionnel, pour `/admin/`) :
 
@@ -53,8 +53,14 @@ Caddy obtient et renouvelle le certificat seul. Django lit `X-Forwarded-Proto` (
 cd streak_and_flex && scripts/deploy.sh
 ```
 
-`git pull --ff-only`, rebuild des images, `up -d`, `migrate`, vérification. Quelques
+`git pull --ff-only`, rebuild des images, `migrate`, `up -d`, vérification. Quelques
 secondes d'indisponibilité pendant le redémarrage.
+
+Les migrations passent avant le redémarrage, dans un conteneur jetable de la nouvelle
+image : le nouveau code ne tourne jamais sur l'ancien schéma. En contrepartie l'ancien code
+voit le nouveau schéma pendant quelques secondes, ce qui est sans effet tant qu'une
+migration ne fait qu'ajouter. Retirer ou renommer une colonne se fait en deux déploiements :
+d'abord le code qui ne s'en sert plus, ensuite la migration.
 
 ## Sauvegardes
 

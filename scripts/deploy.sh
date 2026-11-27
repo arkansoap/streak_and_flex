@@ -2,7 +2,7 @@
 # Déploiement / mise à jour de Streak & Flex sur le serveur.
 #
 # À lancer depuis la racine du repo cloné sur le serveur :
-#   scripts/deploy.sh            # git pull + build + migrate + redémarrage
+#   scripts/deploy.sh            # git pull + build + migrations + redémarrage
 #   scripts/deploy.sh --no-pull  # idem sans git pull (déploiement d'un état local)
 #
 # Premier déploiement : le script crée .env depuis .env.example et le fichier
@@ -48,11 +48,16 @@ fi
 log "Build des images"
 $COMPOSE build --pull
 
+# Migrations avant le redémarrage, dans un conteneur jetable de la nouvelle image : le
+# nouveau code ne tourne jamais sur l'ancien schéma (sinon erreurs 500 le temps de migrer).
+# Pendant ces quelques secondes c'est l'ancien code qui voit le nouveau schéma, ce qu'il
+# supporte tant que les migrations ne font qu'ajouter. Une migration qui retire ou renomme
+# une colonne encore lue par l'ancien code se déploie en deux temps.
+log "Migrations"
+$COMPOSE run --rm -T backend python manage.py migrate --noinput
+
 log "Démarrage"
 $COMPOSE up -d --remove-orphans
-
-log "Migrations"
-$COMPOSE exec -T backend python manage.py migrate --noinput
 
 log "Vérification"
 port=$(grep -E '^WEB_PORT=' .env | cut -d= -f2); port=${port:-8020}

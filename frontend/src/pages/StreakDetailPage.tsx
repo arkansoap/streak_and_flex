@@ -52,7 +52,7 @@ export function StreakDetailPage() {
   async function onDelete() {
     if (!window.confirm(`Supprimer « ${streak.name} » et tout son historique ?`)) return;
     await remove.mutateAsync(id);
-    navigate("/");
+    navigate("/streaks");
   }
 
   return (
@@ -72,10 +72,18 @@ export function StreakDetailPage() {
               📅 {describeSchedule(streak.period, streak.schedule_weekdays, streak.schedule_time)}
               {" · "}
               {streak.needs_sync ? (
-                <Link to="/agenda" className="link-inline">à synchroniser avec l'agenda</Link>
+                <Link to="/taches/agenda" className="link-inline">à synchroniser avec l'agenda</Link>
               ) : (
                 "dans l'agenda"
               )}
+            </p>
+          )}
+          {streak.contract && (
+            <p className="muted small">
+              Engagement du contrat{" "}
+              <Link to={`/contrats/${streak.contract.id}`} className="link-inline">
+                {streak.contract.emoji || "📜"} {streak.contract.title}
+              </Link>
             </p>
           )}
           {streak.description && <p className="description">{streak.description}</p>}

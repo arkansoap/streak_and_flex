@@ -21,6 +21,7 @@ from ninja import Query, Router, Status
 
 from streaks.models import Streak
 from streaks.schemas import Detail
+from tasks.models import Task
 
 from . import google, services
 from .models import GoogleAccount
@@ -30,8 +31,12 @@ google_router = Router()
 agenda_router = Router()
 
 
-def _pending_sync() -> int:
-    return sum(1 for s in Streak.objects.all() if s.needs_sync)
+def _pending_sync(account: GoogleAccount | None) -> int:
+    """Ce que le bouton Synchroniser a à pousser : streaks, et tâches si elles sont autorisées."""
+    pending = sum(1 for s in Streak.objects.all() if s.needs_sync)
+    if account and account.tasks_enabled:
+        pending += sum(1 for t in Task.objects.all() if t.needs_sync)
+    return pending
 
 
 @google_router.get("/status", response=GoogleStatusOut, summary="État de la connexion Google")
@@ -46,7 +51,8 @@ def status(request: HttpRequest):
         "calendar_id": account.calendar_id if account else "",
         "last_sync_at": account.last_sync_at if account else None,
         "last_sync_summary": account.last_sync_summary if account else {},
-        "pending_sync": _pending_sync(),
+        "pending_sync": _pending_sync(account),
+        "tasks_enabled": bool(account and account.tasks_enabled),
     }
 
 
@@ -68,7 +74,7 @@ def connect(request: HttpRequest):
 def callback(
     request: HttpRequest, code: str = Query(""), state: str = Query(""), error: str = Query("")
 ):
-    target = f"{settings.APP_URL}/agenda"
+    target = f"{settings.APP_URL}/taches/agenda"
     if error or not code:
         return HttpResponseRedirect(f"{target}?google=refused")
     if not state or state != request.session.pop("google_oauth_state", None):
@@ -84,6 +90,8 @@ def callback(
 def disconnect(request: HttpRequest):
     GoogleAccount.objects.all().delete()
     Streak.objects.update(google_event_id="", google_synced_at=None)
+    Task.objects.filter(deleted_at__isnull=False).delete()
+    Task.objects.update(google_task_id="", google_synced_at=None)
     return Status(204, None)
 
 
@@ -95,14 +103,14 @@ def _client() -> google.CalendarClient | None:
 @agenda_router.post(
     "/sync",
     response={200: SyncOut, 400: Detail, 409: Detail, 502: Detail},
-    summary="Pousse les plannings vers Google Agenda",
+    summary="Pousse les plannings vers Google Agenda et les tâches vers Google Tasks",
 )
 def sync(request: HttpRequest, force: bool = Query(False)):
     client = _client()
     if client is None:
         return Status(400, {"detail": "Aucun compte Google connecté."})
     try:
-        return services.sync_streaks(client, force=force).as_dict()
+        return services.sync_all(client, force=force)
     except google.ReconnectRequired as exc:
         return Status(409, {"detail": str(exc)})
     except google.GoogleError as exc:

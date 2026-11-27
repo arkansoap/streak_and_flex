@@ -85,6 +85,14 @@ class Streak(models.Model):
     archived_at = models.DateTimeField(
         null=True, blank=True, help_text="Renseigné quand le streak est mis de côté (non supprimé)."
     )
+    contract = models.ForeignKey(
+        "contracts.Contract",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="streaks",
+        help_text="Contrat dont ce streak est un engagement. Vide : streak libre.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

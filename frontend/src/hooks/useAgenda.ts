@@ -1,6 +1,6 @@
 /**
- * Hooks React Query de l'agenda. La synchronisation invalide aussi les streaks :
- * leurs champs `google_event_id` / `needs_sync` changent.
+ * Hooks React Query de l'agenda. La synchronisation invalide aussi les streaks et les
+ * tâches : leurs identifiants Google et leur `needs_sync` changent.
  *
  * Autorisation Google expirée : `/agenda/*` répond 409. On ne traite pas ce cas dans
  * chaque composant ; on invalide simplement l'état de connexion, qui revient avec
@@ -13,12 +13,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import * as agendaApi from "../api/agenda";
 import { ApiError } from "../api/client";
-import { keys as streakKeys } from "./useStreaks";
+import { agendaKeys, streakKeys, taskKeys } from "./keys";
 
-export const agendaKeys = {
-  status: ["google", "status"] as const,
-  range: (start: string, end: string) => ["agenda", start, end] as const,
-};
+export { agendaKeys };
+
 
 /**
  * `error is ApiError` est un « type guard » : si la fonction renvoie true, TypeScript
@@ -28,7 +26,7 @@ function isReconnectRequired(error: unknown): error is ApiError {
   return error instanceof ApiError && error.status === 409;
 }
 
-function refreshStatusIfExpired(client: QueryClient, error: unknown) {
+export function refreshStatusIfExpired(client: QueryClient, error: unknown) {
   if (isReconnectRequired(error)) client.invalidateQueries({ queryKey: agendaKeys.status });
 }
 
@@ -57,15 +55,28 @@ export function useAgenda(start: string, end: string, enabled: boolean) {
   });
 }
 
+/** Clé commune aux synchronisations, manuelle ou automatique (hooks/useAutoSync.ts). */
+export const SYNC_MUTATION_KEY = ["agenda", "sync"] as const;
+
+/**
+ * Tout ce qu'une synchronisation peut avoir changé : les événements de l'agenda, l'état
+ * Google (date de dernière synchro, compteur), les streaks (identifiant d'événement) et
+ * les tâches (identifiant Google, coche reprise depuis Google).
+ */
+export function invalidateAfterSync(client: QueryClient) {
+  client.invalidateQueries({ queryKey: agendaKeys.events });
+  client.invalidateQueries({ queryKey: agendaKeys.status });
+  client.invalidateQueries({ queryKey: streakKeys.all });
+  client.invalidateQueries({ queryKey: taskKeys.all });
+}
+
+/** Synchronisation à la demande (bouton). `force` réécrit tous les événements. */
 export function useSyncAgenda() {
   const client = useQueryClient();
   return useMutation({
+    mutationKey: SYNC_MUTATION_KEY,
     mutationFn: (force: boolean) => agendaApi.syncAgenda(force),
-    onSuccess: () => {
-      client.invalidateQueries({ queryKey: ["agenda"] });
-      client.invalidateQueries({ queryKey: agendaKeys.status });
-      client.invalidateQueries({ queryKey: streakKeys.all });
-    },
+    onSuccess: () => invalidateAfterSync(client),
     onError: (error) => refreshStatusIfExpired(client, error),
   });
 }
@@ -81,7 +92,7 @@ export function useDisconnectGoogle() {
   });
 }
 
-/** Demande l'URL d'autorisation à l'API puis y envoie le navigateur (Google reviendra sur /agenda). */
+/** Demande l'URL d'autorisation à l'API puis y envoie le navigateur (Google reviendra sur /taches/agenda). */
 export async function startGoogleConnect() {
   const { url } = await agendaApi.getConnectUrl();
   window.location.href = url;

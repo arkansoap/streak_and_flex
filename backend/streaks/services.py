@@ -12,7 +12,9 @@ Règles :
   elle n'est pas encore validée, on la saute et on compte à partir de la précédente ;
 - le meilleur streak est la plus longue suite de périodes validées consécutives ;
 - le taux de réussite ne regarde que les périodes terminées ;
-- `today_level` est le niveau coché le jour même, pour les boutons de la carte.
+- `today_level` est le niveau coché le jour même, pour les boutons de la carte ;
+- `today_status` range le streak dans la journée (à faire, possible, fait) pour la
+  page Aujourd'hui : voir `today_status()`.
 """
 
 from __future__ import annotations
@@ -77,6 +79,7 @@ class StreakStats:
     today_level: int | None = None
     days_left_in_period: int = 0
     at_risk: bool = False
+    today_status: str = "due"
 
 
 def today() -> date:
@@ -142,6 +145,33 @@ def _best_run(periods: list[PeriodStatus]) -> int:
     return best
 
 
+DUE, OPTIONAL, DONE = "due", "optional", "done"
+
+
+def today_status(
+    streak: Streak, current: PeriodStatus | None, today_level: int | None, ref_day: date
+) -> str:
+    """Place du streak dans la journée `ref_day`, pour la page Aujourd'hui.
+
+    - `done` : coché aujourd'hui, ou période déjà validée : plus rien n'est attendu ;
+    - `due` : attendu aujourd'hui. Tout streak quotidien, et pour un hebdo : un jour
+      planifié, ou plus aucune marge (il reste autant de check-ins à faire que de
+      jours dans la semaine, aujourd'hui compris, à raison d'un check-in par jour) ;
+    - `optional` : hebdo avec de la marge, faisable aujourd'hui sans être attendu.
+    """
+    if today_level is not None or (current and current.validated):
+        return DONE
+    if streak.period == Period.DAY:
+        return DUE
+    if current is None:
+        return OPTIONAL
+    remaining = current.required - current.count
+    days_available = (current.end - ref_day).days + 1
+    if ref_day.weekday() in streak.schedule_weekdays or remaining >= days_available:
+        return DUE
+    return OPTIONAL
+
+
 def compute_stats(streak: Streak, ref_day: date | None = None) -> StreakStats:
     """Toutes les statistiques affichées sur une carte, en une requête SQL."""
     ref_day = ref_day or today()
@@ -151,6 +181,7 @@ def compute_stats(streak: Streak, ref_day: date | None = None) -> StreakStats:
     done = [p for p in periods if not p.is_current]
     validated = [p for p in done if p.validated]
     days_left = (current.end - ref_day).days if current else 0
+    today_level = next((c.level for c in checkins if c.date == ref_day), None)
 
     return StreakStats(
         current_streak=_current_run(periods),
@@ -162,9 +193,10 @@ def compute_stats(streak: Streak, ref_day: date | None = None) -> StreakStats:
         level_counts={lvl.value: 0 for lvl in Level} | dict(Counter(c.level for c in checkins)),
         current_period=current,
         last_checkin=checkins[-1].date if checkins else None,
-        today_level=next((c.level for c in checkins if c.date == ref_day), None),
+        today_level=today_level,
         days_left_in_period=days_left,
         at_risk=bool(current and not current.validated and days_left == 0),
+        today_status=today_status(streak, current, today_level, ref_day),
     )
 
 

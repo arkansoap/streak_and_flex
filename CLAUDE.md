@@ -31,14 +31,32 @@ si uv se plaint d'un venv étranger.
 - **Multi-support obligatoire** : toute vue doit marcher sur téléphone, tablette et ordinateur
   (points de rupture 640 / 1024 px, `pointer: coarse` pour le tactile, nav en bas sur téléphone).
   Vérifier aux trois largeurs (390 / 820 / 1280) avant de livrer. Détails : docs/DEV.md.
+- Navigation : la barre ne porte que des destinations (Aujourd'hui · Tâches · Contrats ·
+  Streaks), cinq au plus (limite de la barre du téléphone) ; les actions de création sont dans
+  l'en-tête de leur page (`.page-head`). Les archives sont un filtre de page, pas une entrée
+  de navigation.
+- Page Aujourd'hui (accueil, `pages/TodayPage.tsx`) : chaque bloc a sa requête et son état ; le
+  rangement d'un streak dans la journée vient du serveur (`stats.today_status`).
+- Contrats (`backend/contracts/`, docs/CONTRACTS.md) : règles uniquement dans
+  `contracts/services.py` ; un contrat signé ne se supprime pas et ses termes ne changent que
+  par avenant ; l'échec est un résultat du bilan, jamais un bouton. L'interface affiche ses
+  boutons d'après `contract.actions` (calculé par le serveur) et n'emploie pas le mot « abandon ».
+- Tâches (`backend/tasks/`, docs/TASKS.md) : règles dans `tasks/services.py` (urgence déduite
+  de la date, case de la matrice, ce qui remonte aujourd'hui), synchro Google Tasks dans
+  `tasks/google_sync.py` (l'app est la référence, seule la coche revient de Google).
+  L'onglet Tâches est une route imbriquée (`TasksLayout`) dont l'agenda Google est une vue.
 - Langue de l'interface, des docs et des messages d'erreur : français.
 - `erasableSyntaxOnly` dans tsconfig : pas d'`enum` TS, utiliser `as const`.
 
-- Google Agenda (`backend/agenda/`) : sens unique app → calendrier dédié, synchro manuelle, la
-  validation ne passe jamais par Google (décision du 16/11, Google Tasks écarté). Client REST
+- Google (`backend/agenda/`) : créneaux des streaks en sens unique app → calendrier dédié, la
+  validation d'un streak ne passe jamais par Google. Synchronisation automatique déclenchée
+  par le front (`hooks/useAutoSync.ts`), bouton Synchroniser conservé pour la forcer ; toute
+  synchronisation passe par `agenda.services.sync_all` (verrou : une à la fois). Client REST
   maison dans `agenda/google.py`, testé avec `httpx.MockTransport` ; pas de SDK Google.
+- Clés React Query : toutes dans `frontend/src/hooks/keys.ts` (les fichiers de hooks ne
+  s'importent pas entre eux pour une clé).
 
 ## Docs
 
 `docs/DEV.md` (installation, structure, mémo Vue → React), `docs/DATA_MODEL.md` (règles du
-streak), `docs/API.md`, `docs/AGENDA.md` (Google), `docs/DEPLOY.md` (scripts/deploy.sh, Caddy, sauvegardes).
+streak), `docs/API.md`, `docs/CONTRACTS.md` (règles des contrats), `docs/TASKS.md` (todo, Google Tasks), `docs/AGENDA.md` (Google), `docs/DEPLOY.md` (scripts/deploy.sh, Caddy, sauvegardes).

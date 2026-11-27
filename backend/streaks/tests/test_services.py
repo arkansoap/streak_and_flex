@@ -139,3 +139,33 @@ def test_record_checkin_replaces_level_and_refuses_future():
         services.record_checkin(s, day + timedelta(days=1), Level.FULL)
     with pytest.raises(services.StreakError):
         services.record_checkin(s, day, 9)
+
+
+@pytest.mark.django_db
+def test_today_status_daily():
+    s = make_streak()
+    assert services.compute_stats(s, ref_day=D0).today_status == "due"
+    check(s, D0, Level.MINIMUM)
+    assert services.compute_stats(s, ref_day=D0).today_status == "done"
+    # Coché hier ne dispense pas d'aujourd'hui.
+    assert services.compute_stats(s, ref_day=D0 + timedelta(days=1)).today_status == "due"
+
+
+@pytest.mark.django_db
+def test_today_status_weekly_follows_slack_and_planned_days():
+    s = make_streak(period=Period.WEEK, required=2, start=D0 - timedelta(weeks=1))
+    wednesday, saturday, sunday = (D0 + timedelta(days=n) for n in (2, 5, 6))
+    # Deux check-ins à faire : de la marge jusqu'à vendredi, plus aucune le samedi.
+    assert services.compute_stats(s, ref_day=wednesday).today_status == "optional"
+    assert services.compute_stats(s, ref_day=saturday).today_status == "due"
+    # Un jour planifié est attendu même avec de la marge.
+    s.schedule_weekdays = [2]
+    assert services.compute_stats(s, ref_day=wednesday).today_status == "due"
+    # Coché aujourd'hui : fait pour la journée, même si la semaine n'est pas validée.
+    check(s, wednesday)
+    assert services.compute_stats(s, ref_day=wednesday).today_status == "done"
+    assert services.compute_stats(s, ref_day=saturday).today_status == "optional"
+    assert services.compute_stats(s, ref_day=sunday).today_status == "due"
+    # Semaine validée : plus rien n'est attendu.
+    check(s, saturday)
+    assert services.compute_stats(s, ref_day=sunday).today_status == "done"

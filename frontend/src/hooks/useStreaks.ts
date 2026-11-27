@@ -14,14 +14,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import * as streaksApi from "../api/streaks";
 import type { CheckIn, Level, StreakInput, StreakPatch } from "../api/types";
+import { agendaKeys, contractKeys, streakKeys as keys } from "./keys";
 
-export const keys = {
-  all: ["streaks"] as const,
-  list: (archived: boolean) => ["streaks", "list", archived] as const,
-  one: (id: number) => ["streaks", id] as const,
-  history: (id: number, periods: number) => ["streaks", id, "history", periods] as const,
-  checkins: (id: number, from?: string, to?: string) => ["streaks", id, "checkins", from, to] as const,
-};
+// Réexporté sous son nom d'origine pour les fichiers qui l'importent d'ici.
+export { keys };
+
 
 export function useStreaks(archived = false) {
   return useQuery({ queryKey: keys.list(archived), queryFn: () => streaksApi.listStreaks(archived) });
@@ -43,10 +40,20 @@ export function useCheckIns(id: number, from?: string, to?: string) {
   });
 }
 
-/** Petit utilitaire : un hook qui renvoie « invalide tout ce qui touche aux streaks ». */
+/**
+ * Petit utilitaire : un hook qui renvoie « invalide tout ce qui touche aux streaks ».
+ *
+ * Deux autres ressources en dépendent : les contrats (leur page affiche les streaks
+ * rattachés et leur compteur) et l'état Google (son compteur « à synchroniser » compte les
+ * streaks dont le planning a changé, ce qui déclenche la synchronisation automatique).
+ */
 function useInvalidateStreaks() {
   const client = useQueryClient();
-  return () => client.invalidateQueries({ queryKey: keys.all });
+  return () => {
+    client.invalidateQueries({ queryKey: keys.all });
+    client.invalidateQueries({ queryKey: contractKeys.all });
+    client.invalidateQueries({ queryKey: agendaKeys.status });
+  };
 }
 
 export function useCreateStreak() {

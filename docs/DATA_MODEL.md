@@ -37,8 +37,38 @@ entiers ordonnés pour pouvoir prendre le « meilleur niveau » d'une période (
 
 ### `agenda_googleaccount`
 
-Un seul enregistrement : e-mail, `refresh_token`, `access_token` + expiration, `calendar_id`
-du calendrier dédié, `last_sync_at`, `last_sync_summary` (json). Voir docs/AGENDA.md.
+Un seul enregistrement : e-mail, `refresh_token`, `access_token` + expiration, `scopes`
+(autorisations accordées), `calendar_id` du calendrier dédié, `tasklist_id` de la liste Google
+Tasks dédiée, `reconnect_required`, `last_sync_at`, `last_sync_summary` (json). Voir docs/AGENDA.md.
+
+### Contrats
+
+Règles : docs/CONTRACTS.md.
+
+| Table | Champs | Rôle |
+|---|---|---|
+| `contracts_contract` | `kind` (`objective`, `seasonal`, `habit`, `timeless`), `title`, `emoji`, `why`, `means`, `parent_id`, `next_review`, `archived_at`, `archive_note` | L'engagement lui-même ; `parent_id` relie un prolongement à son contrat d'origine |
+| `contracts_attempt` | `contract_id`, `number`, `objective`, `level_base`, `level_ambitious`, `level_eldorado`, `reward`, `start_date`, `end_date`, `signed_at`, `signature`, `result`, `assessment`, `assessed_at` | Une tentative : les termes, la signature, le bilan. `number` unique par contrat ; la tentative en cours est la dernière |
+| `contracts_amendment` | `attempt_id`, `reason`, `changes` (json : `field`, `label`, `before`, `after`) | Avenant |
+| `contracts_milestone` | `attempt_id`, `title`, `due_date`, `done_on` | Jalon |
+| `contracts_journalentry` | `contract_id`, `date`, `text`, `automatic` | Fiche de suivi |
+
+`streaks_streak.contract_id` (nullable) : le contrat dont le streak est un engagement.
+
+### `tasks_task`
+
+Règles : docs/TASKS.md.
+
+| Champ | Type | Rôle |
+|---|---|---|
+| `title`, `notes` | varchar(200), text | |
+| `contract_id` | FK nullable | Contrat que la tâche fait avancer |
+| `important` | bool | Choisi à la main |
+| `urgent_flag` | bool | Urgence forcée ; l'urgence réelle se déduit aussi de `due_date` |
+| `due_date` | date nullable | Jour où la tâche est à faire |
+| `done_at` | timestamp nullable | Cochée |
+| `send_to_google`, `google_task_id`, `google_synced_at` | bool, varchar, timestamp | Envoi vers Google Tasks ; `updated_at` plus récent que `google_synced_at` ⇒ `needs_sync` |
+| `deleted_at` | timestamp nullable | Supprimée dans l'app, en attente de retrait chez Google |
 
 ## Périodes
 
@@ -59,6 +89,7 @@ courante : un rattrapage antérieur à `start_date` n'est pas perdu.
 | Taux de réussite | périodes validées / périodes **terminées** (la courante est exclue). `null` tant qu'aucune période n'est terminée |
 | `at_risk` | période courante non validée **et** c'est son dernier jour (toujours vrai pour un streak quotidien non coché) |
 | `today_level` | niveau coché aujourd'hui, pour les boutons de la carte |
+| `today_status` | place du streak dans la journée, pour la page Aujourd'hui. `done` : coché aujourd'hui, ou période déjà validée. `due` : streak quotidien non coché ; hebdo un jour planifié (`schedule_weekdays`) ; hebdo sans marge (il reste autant de check-ins à faire que de jours dans la semaine, aujourd'hui compris). `optional` : hebdo avec de la marge |
 | Check-in futur | refusé (400) |
 | Check-in sur streak archivé | refusé (400) |
 

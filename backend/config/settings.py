@@ -50,6 +50,8 @@ INSTALLED_APPS = [
     "ninja",
     "streaks",
     "agenda",
+    "contracts",
+    "tasks",
 ]
 
 MIDDLEWARE = [

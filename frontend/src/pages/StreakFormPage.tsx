@@ -12,9 +12,10 @@
 
 import type { FormEvent } from "react";
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
-import type { Period, StreakInput } from "../api/types";
+import type { ContractRef, Period, StreakInput } from "../api/types";
+import { useContracts } from "../hooks/useContracts";
 import { useCreateStreak, useStreak, useUpdateStreak } from "../hooks/useStreaks";
 import { WEEKDAY_LETTER, WEEKDAY_SHORT, describeSchedule, todayIso } from "../lib/dates";
 import { errorMessage } from "../lib/status";
@@ -40,17 +41,21 @@ export function StreakFormPage() {
   const params = useParams();
   const id = params.id ? Number(params.id) : null;
   const existing = useStreak(id);
+  // `/streaks/new?contract=12` : le formulaire s'ouvre avec ce contrat déjà choisi.
+  const [search] = useSearchParams();
+  const contractId = search.get("contract") ? Number(search.get("contract")) : null;
 
-  if (!id) return <StreakForm id={null} initial={EMPTY} />;
+  if (!id) return <StreakForm id={null} initial={{ ...EMPTY, contract_id: contractId }} contract={null} />;
   if (existing.isPending) return <p className="muted">Chargement…</p>;
   if (existing.isError) return <p className="error">{errorMessage(existing.error)}</p>;
 
-  const { id: _id, archived: _archived, created_at: _created, stats: _stats, ...initial } = existing.data;
-  return <StreakForm key={id} id={id} initial={initial} />;
+  const { id: _id, archived: _archived, created_at: _created, stats: _stats, contract, ...initial } = existing.data;
+  return <StreakForm key={id} id={id} initial={initial} contract={contract} />;
 }
 
-function StreakForm({ id, initial }: { id: number | null; initial: StreakInput }) {
+function StreakForm({ id, initial, contract }: { id: number | null; initial: StreakInput; contract: ContractRef | null }) {
   const navigate = useNavigate();
+  const contracts = useContracts();
   const create = useCreateStreak();
   const update = useUpdateStreak(id ?? 0);
   const [form, setForm] = useState<StreakInput>(initial);
@@ -72,7 +77,8 @@ function StreakForm({ id, initial }: { id: number | null; initial: StreakInput }
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     const saved = id ? await update.mutateAsync(form) : await create.mutateAsync(form);
-    navigate(`/streaks/${saved.id}`);
+    // Créé depuis un contrat : on y retourne, le nouvel engagement y apparaît.
+    navigate(!id && form.contract_id ? `/contrats/${form.contract_id}` : `/streaks/${saved.id}`);
   }
 
   return (
@@ -98,6 +104,30 @@ function StreakForm({ id, initial }: { id: number | null; initial: StreakInput }
         Pourquoi ce streak (facultatif)
         <textarea className="input" rows={2} value={form.description} onChange={(e) => set("description", e.target.value)} />
       </label>
+
+      {id ? (
+        contract && (
+          <p className="muted small">
+            Engagement du contrat{" "}
+            <Link to={`/contrats/${contract.id}`} className="link-inline">
+              {contract.emoji || "📜"} {contract.title}
+            </Link>{" "}
+            : le rattachement se gère depuis la page du contrat.
+          </p>
+        )
+      ) : (
+        <label className="field">
+          Contrat (facultatif)
+          <select className="input" value={form.contract_id ?? ""} onChange={(e) => set("contract_id", e.target.value ? Number(e.target.value) : null)}>
+            <option value="">Aucun : streak libre</option>
+            {(contracts.data ?? []).map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.emoji || "📜"} {c.title}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       <fieldset>
         <legend>Rythme</legend>
@@ -147,8 +177,8 @@ function StreakForm({ id, initial }: { id: number | null; initial: StreakInput }
       <fieldset>
         <legend>Planning dans l'agenda</legend>
         <p className="muted small">
-          Facultatif. Le créneau est poussé dans ton Google Agenda (calendrier dédié) au prochain « Synchroniser » sur la
-          page Agenda, avec un rappel. La validation se fait toujours ici, dans l'app.
+          Facultatif. Le créneau est poussé automatiquement dans ton Google Agenda (calendrier dédié), avec un rappel. La
+          validation se fait toujours ici, dans l'app.
         </p>
         {form.period === "week" && (
           <div className="field">

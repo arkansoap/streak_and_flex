@@ -1,6 +1,11 @@
 # Streak & Flex
 
-Outil perso de motivation et de suivi de projets. Première brique : la page **Streaks**.
+Outil perso de motivation et de suivi de projets.
+
+L'accueil est la page **Aujourd'hui** : les streaks attendus dans la journée (validables sur
+place), ceux qui restent possibles dans la semaine, ceux déjà faits, et les événements du
+jour de Google Agenda, les tâches du jour, et ce que les contrats demandent (bilan, jalon, échéance). La page
+**Streaks** liste tous les suivis, actifs ou archivés.
 
 Un streak suit une habitude ou un projet (« 30 min de sport chaque jour », « une session
 sur le projet X par semaine »). Chaque jour se valide à l'un de **trois niveaux** pour ne
@@ -15,11 +20,28 @@ pas casser la chaîne les jours difficiles :
 Les trois niveaux gardent le streak en vie ; le niveau sert à rester honnête et à voir,
 dans le temps, à quel point on tient le vrai objectif.
 
+## Contrats
+
+Un contrat est un engagement pris avec soi-même : objectif, saisonnier, habitude ou
+atemporel. Il se prépare en brouillon, se signe (les termes sont alors verrouillés et ne
+changent plus que par avenant), va à son terme, puis reçoit un bilan : réussi, partiel ou
+échec. Après un échec il se relance (tentative suivante) ou s'archive ; après une réussite
+il peut avoir un prolongement. Les streaks rattachés sont ses engagements réguliers, les
+jalons ses étapes clés, le journal sa fiche de suivi. Détails : [docs/CONTRACTS.md](docs/CONTRACTS.md).
+
+## Tâches
+
+La todo : ce qu'il ne faut pas oublier. L'intitulé suffit pour ajouter ; date, contrat,
+importance et urgence s'ajoutent ensuite. Trois vues dans l'onglet Tâches : liste, matrice
+d'Eisenhower (l'urgence se déduit de la date) et agenda Google. Une tâche peut être envoyée
+dans Google Tasks. Détails : [docs/TASKS.md](docs/TASKS.md).
+
 ## Agenda Google
 
-Chaque streak peut avoir un planning (jour(s) et/ou heure). La page **Agenda** affiche tout
-ton Google Agenda en semaine ou en mois, et le bouton **Synchroniser** pousse les créneaux
-dans un calendrier dédié `flex_and_streak`, avec un rappel. La validation reste dans l'app.
+Chaque streak peut avoir un planning (jour(s) et/ou heure). La vue **Agenda** de l'onglet Tâches affiche tout
+ton Google Agenda en semaine ou en mois. Les créneaux sont poussés automatiquement dans un
+calendrier dédié `flex_and_streak`, avec un rappel ; le bouton **Synchroniser** force l'envoi.
+La validation reste dans l'app.
 Configuration côté Google : [docs/AGENDA.md](docs/AGENDA.md).
 
 ## Stack

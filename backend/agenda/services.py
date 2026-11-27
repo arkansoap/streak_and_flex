@@ -6,15 +6,20 @@ Un streak = au plus un événement récurrent dans le calendrier dédié. La rè
 récurrence est quotidienne (streak quotidien, heure obligatoire) ou hebdomadaire sur les
 jours choisis (streak hebdo, heure facultative : sans heure, journée entière).
 La validation ne passe jamais par Google : l'agenda sert aux créneaux et aux rappels.
+
+`sync_all` est le point d'entrée de la synchronisation, qu'elle vienne du bouton ou de
+l'app elle-même (déclenchement automatique côté front, `hooks/useAutoSync.ts`).
 """
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
+from django.db import connection
 from django.utils import timezone
 
 from streaks.models import Period, Streak
@@ -158,6 +163,46 @@ def sync_streaks(client: CalendarClient, force: bool = False) -> SyncResult:
     return result
 
 
+SYNC_LOCK_KEY = 5_180_8010
+
+
+@contextmanager
+def sync_lock():
+    """Une seule synchronisation à la fois.
+
+    La synchronisation part toute seule (après un changement, au retour sur l'app, à
+    intervalle régulier) en plus du bouton : deux appels peuvent se chevaucher, depuis
+    deux onglets ou deux appareils, et créeraient chacun le même événement chez Google.
+    Le verrou consultatif de Postgres fait attendre le second ; quand il passe, tout est
+    déjà à jour et il n'a plus rien à pousser. Il est lié à la session et non à une
+    transaction, donc on le relâche explicitement.
+    """
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_lock(%s)", [SYNC_LOCK_KEY])
+    try:
+        yield
+    finally:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_unlock(%s)", [SYNC_LOCK_KEY])
+
+
+def sync_all(client: CalendarClient, force: bool = False) -> dict:
+    """Synchronisation complète : créneaux des streaks, puis tâches si Google Tasks est
+    autorisé sur ce compte. Renvoie le résumé affiché et mémorisé sur le compte."""
+    from tasks.google_sync import sync_tasks
+
+    with sync_lock():
+        account = client.account
+        # Un appel qui a attendu le verrou relit le compte : jeton, calendrier et liste
+        # ont pu être renseignés par l'appel précédent.
+        account.refresh_from_db()
+        summary = sync_streaks(client, force=force).as_dict()
+        summary["tasks"] = sync_tasks(client).as_dict() if account.tasks_enabled else None
+        account.last_sync_summary = summary
+        account.save(update_fields=["last_sync_summary"])
+    return summary
+
+
 @dataclass
 class AgendaEvent:
     id: str
@@ -239,6 +284,7 @@ def connect_account(token_data: dict, transport=None) -> GoogleAccount:
         )
     account = GoogleAccount(
         refresh_token=refresh,
+        scopes=token_data.get("scope", ""),
         access_token=token_data.get("access_token", ""),
         access_token_expires_at=timezone.now()
         + timedelta(seconds=int(token_data.get("expires_in", 3600))),
@@ -248,6 +294,7 @@ def connect_account(token_data: dict, transport=None) -> GoogleAccount:
     same_account = bool(previous and account.email and previous.email == account.email)
     if same_account:
         account.calendar_id = previous.calendar_id
+        account.tasklist_id = previous.tasklist_id
         account.last_sync_at = previous.last_sync_at
         account.last_sync_summary = previous.last_sync_summary
     GoogleAccount.objects.all().delete()

@@ -39,6 +39,16 @@ const shortFormat = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "s
 export const formatLong = (iso: string) => longFormat.format(parseIso(iso));
 export const formatShort = (iso: string) => shortFormat.format(parseIso(iso));
 
+const dayFormat = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+
+/** "28 févr. 2027" : avec l'année, pour les contrats qui enjambent le nouvel an. */
+export const formatDay = (iso: string) => dayFormat.format(parseIso(iso));
+
+/** Nombre de jours entre deux dates ISO, bornes comprises (du 1er au 3 = 3 jours). */
+export function daysBetween(start: string, end: string): number {
+  return Math.round((parseIso(end).getTime() - parseIso(start).getTime()) / 86_400_000) + 1;
+}
+
 export function isToday(iso: string): boolean {
   return iso === todayIso();
 }

@@ -1,10 +1,12 @@
 """
-Client minimal de l'API Google Calendar (OAuth 2 + REST v3), sans SDK Google.
+Client minimal des API Google Calendar (v3) et Google Tasks (v1), OAuth 2 + REST, sans
+SDK Google.
 
-Pourquoi à la main : on n'utilise qu'une dizaine d'appels, le client officiel tire
+Pourquoi à la main : on n'utilise qu'une quinzaine d'appels, le client officiel tire
 des dizaines de dépendances, et un client maison se teste avec `httpx.MockTransport`.
 
 Documentation : https://developers.google.com/calendar/api/v3/reference
+et https://developers.google.com/tasks/reference/rest
 """
 
 from __future__ import annotations
@@ -17,12 +19,13 @@ import httpx
 from django.conf import settings
 from django.utils import timezone
 
-from .models import GoogleAccount
+from .models import TASKS_SCOPE, GoogleAccount
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API_URL = "https://www.googleapis.com/calendar/v3"
-SCOPE = "https://www.googleapis.com/auth/calendar"
+TASKS_URL = "https://tasks.googleapis.com/tasks/v1"
+SCOPES = ("https://www.googleapis.com/auth/calendar", TASKS_SCOPE)
 
 
 RECONNECT_MESSAGE = (
@@ -73,7 +76,7 @@ def authorization_url(state: str) -> str:
         "client_id": settings.GOOGLE_CLIENT_ID,
         "redirect_uri": settings.GOOGLE_REDIRECT_URI,
         "response_type": "code",
-        "scope": SCOPE,
+        "scope": " ".join(SCOPES),
         "access_type": "offline",
         "prompt": "consent",
         "state": state,
@@ -154,24 +157,25 @@ class CalendarClient:
         acc.save(update_fields=["access_token", "access_token_expires_at"])
         return acc.access_token
 
-    def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+    def _send(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
         token = self._ensure_token()
         with httpx.Client(transport=self.transport, timeout=20) as client:
             return client.request(
-                method, f"{API_URL}{path}", headers={"Authorization": f"Bearer {token}"}, **kwargs
+                method, url, headers={"Authorization": f"Bearer {token}"}, **kwargs
             )
 
-    def request(self, method: str, path: str, **kwargs: Any) -> dict:
+    def request(self, method: str, path: str, base: str = API_URL, **kwargs: Any) -> dict:
         """Appel REST ; un 401 fait jeter le jeton d'accès et retenter une fois.
 
         Un accès retiré côté Google invalide le jeton d'accès avant son heure : le
         second essai passe par le rafraîchissement, qui tranche (nouveau jeton ou
-        `ReconnectRequired`).
+        `ReconnectRequired`). `base` choisit l'API : agenda par défaut, ou `TASKS_URL`.
         """
-        response = self._send(method, path, **kwargs)
+        url = f"{base}{path}"
+        response = self._send(method, url, **kwargs)
         if response.status_code == 401:
             self.account.access_token = ""
-            response = self._send(method, path, **kwargs)
+            response = self._send(method, url, **kwargs)
         if response.status_code == 404:
             raise NotFound(path)
         if response.status_code >= 400:
@@ -222,6 +226,44 @@ class CalendarClient:
 
     def delete_event(self, calendar_id: str, event_id: str) -> None:
         self.request("DELETE", f"/calendars/{calendar_id}/events/{event_id}")
+
+    # --- Google Tasks ---------------------------------------------------------------
+
+    def list_tasklists(self) -> list[dict]:
+        return self.request(
+            "GET", "/users/@me/lists", base=TASKS_URL, params={"maxResults": 100}
+        ).get("items", [])
+
+    def create_tasklist(self, title: str) -> dict:
+        return self.request("POST", "/users/@me/lists", base=TASKS_URL, json={"title": title})
+
+    def list_tasks(self, tasklist_id: str) -> list[dict]:
+        """Toutes les tâches de la liste, terminées comprises. `showHidden` : les tâches
+        cochées dans les applications Google sont « cachées », sans lui on ne les verrait plus."""
+        items: list[dict] = []
+        params: dict[str, Any] = {
+            "showCompleted": "true",
+            "showHidden": "true",
+            "maxResults": 100,
+        }
+        while True:
+            page = self.request("GET", f"/lists/{tasklist_id}/tasks", base=TASKS_URL, params=params)
+            items.extend(page.get("items", []))
+            token = page.get("nextPageToken")
+            if not token:
+                return items
+            params["pageToken"] = token
+
+    def insert_task(self, tasklist_id: str, body: dict) -> dict:
+        return self.request("POST", f"/lists/{tasklist_id}/tasks", base=TASKS_URL, json=body)
+
+    def patch_task(self, tasklist_id: str, task_id: str, body: dict) -> dict:
+        return self.request(
+            "PATCH", f"/lists/{tasklist_id}/tasks/{task_id}", base=TASKS_URL, json=body
+        )
+
+    def delete_task(self, tasklist_id: str, task_id: str) -> None:
+        self.request("DELETE", f"/lists/{tasklist_id}/tasks/{task_id}", base=TASKS_URL)
 
 
 class NotFound(GoogleError):

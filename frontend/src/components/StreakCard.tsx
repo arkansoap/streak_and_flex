@@ -31,6 +31,12 @@ export function StreakCard({ streak }: Props) {
         <span className={`badge badge-${tone}`}>{label}</span>
       </header>
 
+      {streak.contract && (
+        <Link to={`/contrats/${streak.contract.id}`} className="contract-link small" title="Ce streak est un engagement de ce contrat">
+          {streak.contract.emoji || "📜"} {streak.contract.title}
+        </Link>
+      )}
+
       <div className="card-streak">
         <span className="flame" aria-hidden="true">
           🔥

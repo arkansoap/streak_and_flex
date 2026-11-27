@@ -56,6 +56,8 @@ streak_and_flex/
 ├── backend/
 │   ├── config/            # settings, urls, api.py (NinjaAPI racine)
 │   ├── agenda/            # Google Agenda : google.py (client REST), services.py (sync), api.py
+│   ├── contracts/         # contrats : models.py, services.py (règles), schemas.py, api.py, tests/
+│   ├── tasks/             # todo : models.py, services.py (règles), google_sync.py (Google Tasks), api.py, tests/
 │   ├── streaks/           # l'app métier
 │   │   ├── models.py      # Streak, CheckIn, enums Period / Level
 │   │   ├── services.py    # règles du streak (fonctions pures) — le cœur
@@ -67,11 +69,11 @@ streak_and_flex/
 │   └── pyproject.toml
 ├── frontend/
 │   ├── src/
-│   │   ├── api/           # types.ts (miroir des schémas), client.ts (fetch), streaks.ts, agenda.ts
-│   │   ├── hooks/         # useStreaks.ts, useAgenda.ts : React Query (cache serveur)
-│   │   ├── lib/           # dates, niveaux, statut : fonctions pures
-│   │   ├── components/    # StreakCard, LevelPicker, Heatmap, StatTile, Layout
-│   │   ├── pages/         # StreaksPage, StreakDetailPage, StreakFormPage, AgendaPage
+│   │   ├── api/           # types.ts (miroir des schémas), client.ts (fetch), streaks.ts, contracts.ts, tasks.ts, agenda.ts
+│   │   ├── hooks/         # keys.ts (clés du cache), useStreaks.ts, useContracts.ts, useTasks.ts, useAgenda.ts, useAutoSync.ts : React Query
+│   │   ├── lib/           # dates, niveaux, statut, calendriers masqués : fonctions pures
+│   │   ├── components/    # StreakCard, LevelPicker, Heatmap, StatTile, EventList, Contract*, TaskRow, Layout
+│   │   ├── pages/         # TodayPage (accueil), TasksPages (onglet Tâches : liste, matrice), AgendaPage (sa vue Agenda), Contracts*, Streaks*
 │   │   ├── App.tsx        # routes
 │   │   ├── main.tsx       # providers
 │   │   └── styles.css     # tokens CSS, mode sombre automatique
@@ -105,9 +107,9 @@ L'interface est pensée pour les trois supports, dans `frontend/src/styles.css` 
 
 | Plage | Ce qui change |
 |---|---|
-| Téléphone (< 640 px) | navigation en barre d'onglets fixée en bas (icône + libellé, zone sûre iOS via `env(safe-area-inset-bottom)`) ; sur le détail, le panneau « cocher aujourd'hui » passe avant les stats (`order: -1`) ; actions du détail sur toute la largeur ; titres réduits |
-| Tablette (640–1023 px) | barre en haut, cartes et stats sur 2 colonnes |
-| Ordinateur (≥ 1024 px) | 3 colonnes de cartes, 4 tuiles de stats, heatmap à 16 px |
+| Téléphone (< 640 px) | navigation en barre d'onglets fixée en bas (icône + libellé, zone sûre iOS via `env(safe-area-inset-bottom)`) ; page Aujourd'hui sur une colonne, l'agenda du jour glissé après « À faire » (`order`) ; sur le détail, le panneau « cocher aujourd'hui » passe avant les stats (`order: -1`) ; actions du détail sur toute la largeur ; titres réduits |
+| Tablette (640–1023 px) | barre en haut, cartes et stats sur 2 colonnes ; page Aujourd'hui sur une colonne comme au téléphone |
+| Ordinateur (≥ 1024 px) | 3 colonnes de cartes, 4 tuiles de stats, heatmap à 16 px ; page Aujourd'hui en deux colonnes (streaks à gauche, agenda du jour à droite) quand Google est configuré |
 | Tactile (`pointer: coarse`) | cibles d'au moins 44 px, champs à 16 px (sinon iOS zoome au focus), cases de heatmap à 20 px, survols désactivés (`@media (hover: hover)`) |
 
 Règles à garder :

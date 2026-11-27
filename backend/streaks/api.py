@@ -2,7 +2,8 @@
 Routes /api/streaks. Monté par `config.api`. Le contrat complet est dans docs/API.md.
 
 Les routes ne contiennent aucune règle métier : elles chargent, délèguent à
-`services`, sérialisent.
+`services`, sérialisent. Le lien avec un contrat (rattacher à la création, refuser
+d'archiver ou de supprimer un engagement signé) est délégué à `contracts.services`.
 """
 
 from dataclasses import asdict
@@ -13,6 +14,9 @@ from django.http import HttpRequest
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from ninja import Query, Router, Status
+
+from contracts import services as contract_services
+from contracts.models import Contract
 
 from . import services
 from .models import CheckIn, Streak
@@ -53,6 +57,7 @@ def serialize(streak: Streak) -> dict:
         "google_synced_at": streak.google_synced_at,
         "needs_sync": streak.needs_sync,
         "archived": streak.archived,
+        "contract": streak.contract,
         "created_at": streak.created_at,
         "stats": asdict(stats),
     }
@@ -60,15 +65,26 @@ def serialize(streak: Streak) -> dict:
 
 @router.get("", response=list[StreakOut], summary="Liste des streaks avec leurs stats")
 def list_streaks(request: HttpRequest, archived: bool = Query(False)):
-    qs = Streak.objects.filter(archived_at__isnull=not archived).prefetch_related("checkins")
+    qs = (
+        Streak.objects.filter(archived_at__isnull=not archived)
+        .select_related("contract")
+        .prefetch_related("checkins")
+    )
     return [serialize(s) for s in qs]
 
 
-@router.post("", response={201: StreakOut}, summary="Crée un streak")
+@router.post("", response={201: StreakOut, 400: Detail}, summary="Crée un streak")
+@transaction.atomic
 def create_streak(request: HttpRequest, payload: StreakIn):
     data = payload.dict()
+    contract_id = data.pop("contract_id")
     data["start_date"] = data["start_date"] or services.today()
     streak = Streak.objects.create(**data)
+    if contract_id:
+        contract = Contract.objects.prefetch_related("attempts").filter(pk=contract_id).first()
+        if contract is None:
+            raise contract_services.ContractError("Contrat introuvable.")
+        contract_services.attach_streak(contract, streak)
     return Status(201, serialize(streak))
 
 
@@ -77,7 +93,11 @@ def get_streak(request: HttpRequest, streak_id: int):
     return serialize(get_object_or_404(Streak, pk=streak_id))
 
 
-@router.patch("/{streak_id}", response={200: StreakOut, 404: Detail}, summary="Modifie un streak")
+@router.patch(
+    "/{streak_id}",
+    response={200: StreakOut, 400: Detail, 404: Detail},
+    summary="Modifie un streak",
+)
 def update_streak(request: HttpRequest, streak_id: int, payload: StreakPatch):
     streak = get_object_or_404(Streak, pk=streak_id)
     data = payload.dict(exclude_unset=True)
@@ -85,6 +105,7 @@ def update_streak(request: HttpRequest, streak_id: int, payload: StreakPatch):
     for key, value in data.items():
         setattr(streak, key, value)
     if archived is True and not streak.archived:
+        contract_services.check_streak_free(streak)
         streak.archived_at = timezone.now()
     elif archived is False:
         streak.archived_at = None
@@ -92,9 +113,13 @@ def update_streak(request: HttpRequest, streak_id: int, payload: StreakPatch):
     return serialize(streak)
 
 
-@router.delete("/{streak_id}", response={204: None, 404: Detail}, summary="Supprime un streak")
+@router.delete(
+    "/{streak_id}", response={204: None, 400: Detail, 404: Detail}, summary="Supprime un streak"
+)
 def delete_streak(request: HttpRequest, streak_id: int):
-    get_object_or_404(Streak, pk=streak_id).delete()
+    streak = get_object_or_404(Streak, pk=streak_id)
+    contract_services.check_streak_free(streak)
+    streak.delete()
     return Status(204, None)
 
 

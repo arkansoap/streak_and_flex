@@ -1,6 +1,7 @@
 /**
- * Page Agenda : connexion Google, bouton Synchroniser, et l'agenda complet (tous les
- * calendriers Google) en vue semaine ou mois.
+ * Vue Agenda de l'onglet Tâches : connexion Google, bouton Synchroniser, et l'agenda complet
+ * (tous les calendriers Google) en vue semaine ou mois. Le titre de page et les onglets
+ * viennent du gabarit parent (`TasksLayout`).
  *
  * L'app ne fait que lire l'agenda et pousser les créneaux des streaks dans le calendrier
  * dédié. Aucune validation ne passe par Google.
@@ -14,9 +15,10 @@
 
 import type { CSSProperties } from "react";
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 
 import type { AgendaEvent } from "../api/types";
+import { EventList } from "../components/EventList";
 import { useAgenda, useDisconnectGoogle, useGoogleStatus, useSyncAgenda, startGoogleConnect } from "../hooks/useAgenda";
 import {
   WEEKDAY_SHORT,
@@ -33,32 +35,13 @@ import {
   monthGrid,
   todayIso,
 } from "../lib/dates";
+import { loadHidden, saveHidden } from "../lib/hiddenCalendars";
 import { errorMessage } from "../lib/status";
 
 type View = "week" | "month";
 
-const HIDDEN_KEY = "agenda.hiddenCalendars";
-
-/** Lecture tolérante du localStorage : vide en navigation privée ou si le stockage est bloqué. */
-function loadHidden(): Set<string> {
-  try {
-    const raw = window.localStorage.getItem(HIDDEN_KEY);
-    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function saveHidden(hidden: Set<string>) {
-  try {
-    window.localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hidden]));
-  } catch {
-    /* stockage indisponible : le choix ne survit pas au rechargement, rien de grave */
-  }
-}
-
 const GOOGLE_MESSAGES: Record<string, string> = {
-  connected: "Compte Google connecté. Tu peux synchroniser tes streaks.",
+  connected: "Compte Google connecté. La synchronisation se fait maintenant toute seule.",
   refused: "Connexion refusée côté Google.",
   bad_state: "Retour Google invalide (session expirée ?). Réessaie.",
   error: "Google a refusé l'échange de jetons. Vérifie la configuration (docs/AGENDA.md).",
@@ -118,7 +101,7 @@ export function AgendaPage() {
   return (
     <div className="agenda">
       <header className="agenda-head">
-        <h1>Agenda</h1>
+        <h2>Google Agenda</h2>
         {connected && (
           <div className="actions">
             <button
@@ -126,7 +109,7 @@ export function AgendaPage() {
               className="btn btn-primary"
               disabled={sync.isPending}
               onClick={() => sync.mutate(false)}
-              title="Crée ou met à jour les créneaux des streaks dans Google Agenda"
+              title="Force la synchronisation avec Google Agenda et Google Tasks, sans attendre le passage automatique"
             >
               {sync.isPending ? "Synchronisation…" : "Synchroniser"}
               {status.data && status.data.pending_sync > 0 && <span className="pill">{status.data.pending_sync}</span>}
@@ -280,28 +263,6 @@ function i(day: string): number {
   return (new Date(day + "T12:00:00").getDay() + 6) % 7;
 }
 
-function EventList({ events }: { events: AgendaEvent[] }) {
-  if (events.length === 0) return <p className="muted small">—</p>;
-  return (
-    <ul className="events">
-      {events.map((e) => (
-        <li key={e.id} className={`event ${e.streak_id ? "event-streak" : ""}`} style={{ "--c": e.color } as CSSProperties}>
-          <span className="event-time">{e.all_day ? "journée" : formatTime(e.start)}</span>
-          {e.streak_id ? (
-            <Link to={`/streaks/${e.streak_id}`} className="event-title" title="Ouvrir le streak">
-              🔥 {e.title}
-            </Link>
-          ) : (
-            <a className="event-title" href={e.link || undefined} target="_blank" rel="noreferrer" title={e.calendar_name}>
-              {e.title}
-            </a>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function ConnectionPanel({
   status,
   onDisconnect,
@@ -371,9 +332,27 @@ function ConnectionPanel({
         <p className="muted small">
           {s.last_sync_at ? `Dernière synchro : ${formatLong(dayOf(s.last_sync_at))} à ${formatTime(s.last_sync_at)}` : "Jamais synchronisé"}
           {summary && summary.created !== undefined && ` — ${summary.created} créé(s), ${summary.updated} mis à jour, ${summary.deleted} supprimé(s)`}
-          {s.pending_sync > 0 && ` — ${s.pending_sync} streak(s) à synchroniser`}
+          {summary?.tasks && ` — tâches : ${summary.tasks.pushed} envoyée(s), ${summary.tasks.removed} retirée(s), ${summary.tasks.checked} coche(s) reprise(s)`}
+          {s.pending_sync > 0 && ` — ${s.pending_sync} en attente d'envoi`}
+        </p>
+        <p className="muted small">
+          Synchronisation automatique : quelques secondes après un changement, à l'ouverture de l'app, puis toutes les cinq minutes. Le bouton
+          Synchroniser la force.
         </p>
         {sync.isError && <p className="error">{errorMessage(sync.error)}</p>}
+        {!s.tasks_enabled && (
+          <p className="notice notice-warning small">
+            Cette connexion n'autorise pas Google Tasks : pour y envoyer des tâches, reconnecte le compte.
+            <button type="button" className="link" onClick={() => startGoogleConnect()}>
+              Se reconnecter
+            </button>
+          </p>
+        )}
+        {summary?.tasks?.errors?.map((err) => (
+          <p key={err} className="error">
+            {err}
+          </p>
+        ))}
         {summary?.errors?.map((err) => (
           <p key={err} className="error">
             {err}

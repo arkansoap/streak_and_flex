@@ -24,16 +24,64 @@ Erreurs : `400 {"detail": "message"}` (règle métier ou validation), `404 {"det
 
 | Méthode | Route | Corps | Réponse | Rôle |
 |---|---|---|---|---|
-| GET | `/google/status` | | `GoogleStatusOut` | `configured` (clés présentes), `connected`, `reconnect_required` (autorisation Google expirée ou retirée), e-mail, dernière synchro, `pending_sync` |
+| GET | `/google/status` | | `GoogleStatusOut` | `configured` (clés présentes), `connected`, `reconnect_required` (autorisation Google expirée ou retirée), `tasks_enabled` (Google Tasks autorisé), e-mail, dernière synchro, `pending_sync` (streaks et tâches à synchroniser) |
 | GET | `/google/connect` | | `{"url"}` | URL d'autorisation Google (pose un `state` en session) ; 400 si non configuré |
-| GET | `/google/callback?code&state` | | redirection | Retour de Google → `APP_URL/agenda?google=connected\|refused\|bad_state\|error` |
+| GET | `/google/callback?code&state` | | redirection | Retour de Google → `APP_URL/taches/agenda?google=connected\|refused\|bad_state\|error` |
 | POST | `/google/disconnect` | | `204` | Oublie le compte et les identifiants d'événements |
-| POST | `/agenda/sync?force=false` | | `SyncOut` | Pousse les plannings : `created`, `updated`, `deleted`, `unchanged`, `errors[]`. `force` réécrit tout ; 409 si l'autorisation Google a expiré |
+| POST | `/agenda/sync?force=false` | | `SyncOut` | Pousse les plannings (`created`, `updated`, `deleted`, `unchanged`, `errors[]`) et les tâches (`tasks` : `pushed`, `removed`, `checked`, `errors[]` ; `null` sans l'autorisation Google Tasks). `force` réécrit tout ; 409 si l'autorisation Google a expiré |
 | GET | `/agenda/events?start&end` | | `AgendaOut` | Événements de tous les calendriers visibles entre `start` (inclus) et `end` (exclu, 62 jours max) ; 409 si l'autorisation Google a expiré |
+
+`StreakIn` accepte `contract_id` à la création (rattache le streak au contrat) ; `StreakOut`
+porte `contract` (`{id, title, emoji}` ou `null`). Archiver ou supprimer un streak qui est
+un engagement d'un contrat signé et en cours répond 400.
 
 `StreakIn` / `StreakOut` portent aussi le planning : `schedule_weekdays` (0 = lundi … 6 = dimanche),
 `schedule_time` (`"HH:MM:SS"` ou null), `schedule_duration`, `reminder_minutes`, et en sortie
 `has_schedule`, `needs_sync`, `google_event_id`, `google_synced_at`. Voir docs/AGENDA.md.
+
+## Tâches
+
+Règles : docs/TASKS.md.
+
+| Méthode | Route | Corps | Réponse | Rôle |
+|---|---|---|---|---|
+| GET | `/tasks?done=false&contract_id=` | | `TaskOut[]` | Tâches ouvertes ; `done=true` : les cent dernières terminées |
+| POST | `/tasks` | `TaskIn` | `201 TaskOut` | Crée une tâche ; seul `title` est obligatoire |
+| PATCH | `/tasks/{id}` | `TaskPatch` | `TaskOut` | Modifie ; `done` coche ou rouvre ; `due_date: null` retire la date |
+| DELETE | `/tasks/{id}` | | `204` | Supprime |
+
+`TaskOut` porte les champs calculés : `urgent`, `quadrant` (`do`, `plan`, `quick`, `later`),
+`days` (jours jusqu'à la date), `today` (à montrer sur la page Aujourd'hui), `in_google`,
+`needs_sync`.
+
+## Contrats
+
+Règles et états : docs/CONTRACTS.md. Toutes les routes d'action renvoient `ContractDetailOut`
+(le contrat, sa tentative en cours, ses tentatives, son journal, ses prolongements, et
+`actions` : ce qui est permis maintenant). Une règle violée répond `400 {"detail"}`.
+
+| Méthode | Route | Corps | Réponse | Rôle |
+|---|---|---|---|---|
+| GET | `/contracts?archived=false` | | `ContractOut[]` | Liste avec état, avancement et streaks rattachés |
+| POST | `/contracts` | `ContractIn` | `201 ContractDetailOut` | Crée un brouillon ; `parent_id` en fait un prolongement |
+| GET | `/contracts/today` | | `AlertOut[]` | Ce que les contrats demandent aujourd'hui |
+| GET | `/contracts/{id}` | | `ContractDetailOut` | Détail |
+| PATCH | `/contracts/{id}` | `ContractPatch` | `ContractDetailOut` | Titre et emoji : toujours ; le reste en brouillon ou sur un atemporel |
+| DELETE | `/contracts/{id}` | | `204` | Brouillon jamais signé seulement |
+| POST | `/contracts/{id}/sign` | `{"signature"}` | `ContractDetailOut` | Signe la tentative en cours |
+| POST | `/contracts/{id}/amendments` | `{"reason", …termes modifiés}` | `ContractDetailOut` | Avenant : `objective`, `level_base`, `level_ambitious`, `level_eldorado`, `reward`, `end_date` |
+| POST | `/contracts/{id}/assessment` | `{"result": "success"\|"partial"\|"failure", "text"}` | `ContractDetailOut` | Bilan au terme |
+| POST | `/contracts/{id}/relaunch` | | `ContractDetailOut` | Ouvre la tentative suivante en brouillon |
+| POST | `/contracts/{id}/archive` | `{"note": ""}` | `ContractDetailOut` | Archive (note obligatoire pour un atemporel) |
+| POST | `/contracts/{id}/unarchive` | | `ContractDetailOut` | Atemporel ou brouillon de relance |
+| POST | `/contracts/{id}/review` | `{"next_review", "note": ""}` | `ContractDetailOut` | Revue d'un atemporel |
+| POST | `/contracts/{id}/milestones` | `{"title", "due_date": null}` | `ContractDetailOut` | Ajoute un jalon |
+| PATCH | `/contracts/{id}/milestones/{mid}` | `{"title"?, "due_date"?, "done"?}` | `ContractDetailOut` | Modifie, coche ou rouvre |
+| DELETE | `/contracts/{id}/milestones/{mid}` | | `ContractDetailOut` | Retire un jalon |
+| POST | `/contracts/{id}/journal` | `{"text", "day": null}` | `ContractDetailOut` | Note manuelle |
+| DELETE | `/contracts/{id}/journal/{eid}` | | `ContractDetailOut` | Supprime une note manuelle |
+| POST | `/contracts/{id}/streaks/{sid}` | | `ContractDetailOut` | Rattache un streak |
+| POST | `/contracts/{id}/streaks/{sid}/detach` | `{"reason": ""}` | `ContractDetailOut` | Retire un engagement (motif obligatoire si le contrat est signé et en cours) |
 
 ## Schémas
 
@@ -58,7 +106,8 @@ Erreurs : `400 {"detail": "message"}` (règle métier ou validation), `404 {"det
   "current_period": {"start": "2026-11-16", "end": "2026-11-16", "count": 1,
                      "required": 1, "validated": true, "level": 2, "is_current": true},
   "last_checkin": "2026-11-16", "today_level": 2,
-  "days_left_in_period": 0, "at_risk": false
+  "days_left_in_period": 0, "at_risk": false,
+  "today_status": "done"
 }
 ```
 

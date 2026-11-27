@@ -15,10 +15,18 @@ class GoogleStatusOut(Schema):
     last_sync_at: datetime | None
     last_sync_summary: dict
     pending_sync: int
+    tasks_enabled: bool
 
 
 class ConnectOut(Schema):
     url: str
+
+
+class TaskSyncOut(Schema):
+    pushed: int
+    removed: int
+    checked: int
+    errors: list[str]
 
 
 class SyncOut(Schema):
@@ -27,6 +35,7 @@ class SyncOut(Schema):
     deleted: int
     unchanged: int
     errors: list[str]
+    tasks: TaskSyncOut | None = None
 
 
 class CalendarOut(Schema):

@@ -6,6 +6,7 @@ Convention : `XxxIn` = corps attendu, `XxxOut` = réponse. Les stats sont inclus
 """
 
 from datetime import date, datetime, time
+from typing import Literal
 
 from ninja import Field, Schema
 from pydantic import field_validator
@@ -30,6 +31,7 @@ class StreakIn(Schema):
     schedule_time: time | None = None
     schedule_duration: int = Field(30, ge=5, le=720)
     reminder_minutes: int = Field(10, ge=0, le=1440)
+    contract_id: int | None = None
 
     @field_validator("schedule_weekdays")
     @classmethod
@@ -92,6 +94,15 @@ class StatsOut(Schema):
     today_level: int | None
     days_left_in_period: int
     at_risk: bool
+    today_status: Literal["due", "optional", "done"]
+
+
+class ContractRefOut(Schema):
+    """Le contrat dont le streak est un engagement, pour l'afficher sur la carte."""
+
+    id: int
+    title: str
+    emoji: str
 
 
 class StreakOut(Schema):
@@ -115,6 +126,7 @@ class StreakOut(Schema):
     google_synced_at: datetime | None
     needs_sync: bool
     archived: bool
+    contract: ContractRefOut | None
     created_at: datetime
     stats: StatsOut
 

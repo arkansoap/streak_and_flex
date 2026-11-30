@@ -30,6 +30,7 @@ const LINKS = [
   },
   { to: "/taches", label: "Tâches", end: false, icon: "M4 5h16v14H4zM8 12l3 3 5-6" },
   { to: "/contrats", label: "Contrats", end: false, icon: "M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h4" },
+  { to: "/entrainement", label: "Entraînement", end: false, icon: "M6 8v8M3 10v4M18 8v8M21 10v4M6 12h12" },
   { to: "/streaks", label: "Streaks", end: false, icon: "M4 19h16M4 14l4-4 4 3 8-8" },
 ];
 

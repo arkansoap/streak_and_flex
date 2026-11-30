@@ -127,3 +127,25 @@ curl -X PUT localhost:8010/api/streaks/1/checkins/2026-11-16 -H 'content-type: a
 
 curl localhost:8010/api/streaks/1/history?periods=4
 ```
+
+## Entraînement
+
+Règles : docs/TRAINING.md. `BriefIn` = les réponses de l'assistant.
+
+| Méthode | Route | Corps | Réponse | Rôle |
+|---|---|---|---|---|
+| GET | `/training/defaults` | | `BriefOut` | Réponses proposées par l'assistant |
+| POST | `/training/preview` | `BriefIn` | `PreviewOut` | Plan construit, contrôles et conseils ; n'écrit rien. 400 si le plan est impossible |
+| GET | `/training/current` | | `{"plan": PlanDetailOut \| null}` | Plan en cours, semaines et séances |
+| GET | `/training/today` | | `TodayOut` | Séances du jour et séances sans réponse des sept derniers jours |
+| GET | `/training/plans?archived=false` | | `PlanOut[]` | Plans en cours ou archivés |
+| POST | `/training/plans` | `BriefIn` | `201 PlanDetailOut` | Construit et enregistre ; 400 si un plan est en cours |
+| GET | `/training/plans/{id}` | | `PlanDetailOut` | Un plan |
+| PATCH | `/training/plans/{id}` | `PlanPatch` | `PlanDetailOut` | Titre, objectif, `streak_id`, `contract_id`, `archived` |
+| DELETE | `/training/plans/{id}` | | `204` | Seulement si rien n'a été validé |
+| POST | `/training/plans/{id}/sessions` | `SessionIn` | `201 SessionOut` | Ajoute une séance |
+| PATCH | `/training/sessions/{id}` | `SessionPatch` | `SessionOut` | Modifie ; `date` déplace. 400 si la séance est traitée |
+| POST | `/training/sessions/{id}/result` | `{"result", "note"?}` | `SessionOut` | `done`, `adapted`, `minimum`, `skipped`, ou `todo` pour annuler ; met le streak d'accord |
+| DELETE | `/training/sessions/{id}` | | `204` | Retire une séance à faire |
+| GET | `/training/templates` | | `{"mine", "builtin"}` | Banque de séances |
+| POST, PUT, DELETE | `/training/templates[/{id}]` | `TemplateIn` | `TemplateOut` / `204` | Mes séances de la banque |

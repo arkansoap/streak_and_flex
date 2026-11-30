@@ -32,7 +32,7 @@ si uv se plaint d'un venv étranger.
   (points de rupture 640 / 1024 px, `pointer: coarse` pour le tactile, nav en bas sur téléphone).
   Vérifier aux trois largeurs (390 / 820 / 1280) avant de livrer. Détails : docs/DEV.md.
 - Navigation : la barre ne porte que des destinations (Aujourd'hui · Tâches · Contrats ·
-  Streaks), cinq au plus (limite de la barre du téléphone) ; les actions de création sont dans
+  Entraînement · Streaks), cinq au plus (limite de la barre du téléphone) ; les actions de création sont dans
   l'en-tête de leur page (`.page-head`). Les archives sont un filtre de page, pas une entrée
   de navigation.
 - Page Aujourd'hui (accueil, `pages/TodayPage.tsx`) : chaque bloc a sa requête et son état ; le
@@ -53,6 +53,10 @@ si uv se plaint d'un venv étranger.
   par le front (`hooks/useAutoSync.ts`), bouton Synchroniser conservé pour la forcer ; toute
   synchronisation passe par `agenda.services.sync_all` (verrou : une à la fois). Client REST
   maison dans `agenda/google.py`, testé avec `httpx.MockTransport` ; pas de SDK Google.
+- Entraînement (`backend/training/`, docs/TRAINING.md) : le plan est construit par `builder.py`
+  (fonctions pures, déterministes, sans IA) et jugé par `checks.py`, qui ne partage pas son
+  code : ne jamais faire importer l'un par l'autre. Suivi dans `services.py` ; une validation
+  peut améliorer la coche du streak, jamais la baisser.
 - Connexion (`backend/accounts/`) : API fermée par défaut (`auth=SessionAuth()` dans
   `config/api.py`), une route ouverte le dit avec `auth=None` et s'ajoute à `OPEN_ROUTES` du test.
   Tests d'un domaine : `config.testing.LoggedInClient`. Côté front, `RequireAuth` garde toutes
@@ -63,4 +67,4 @@ si uv se plaint d'un venv étranger.
 ## Docs
 
 `docs/DEV.md` (installation, structure, mémo Vue → React), `docs/DATA_MODEL.md` (règles du
-streak), `docs/API.md`, `docs/CONTRACTS.md` (règles des contrats), `docs/TASKS.md` (todo, Google Tasks), `docs/AGENDA.md` (Google), `docs/DEPLOY.md` (scripts/deploy.sh, Caddy, sauvegardes).
+streak), `docs/API.md`, `docs/CONTRACTS.md` (règles des contrats), `docs/TASKS.md` (todo, Google Tasks), `docs/TRAINING.md` (entraînement), `docs/AGENDA.md` (Google), `docs/DEPLOY.md` (scripts/deploy.sh, Caddy, sauvegardes).

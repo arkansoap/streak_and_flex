@@ -1,0 +1,256 @@
+"""
+Routes /api/training. Les règles sont dans `services`, la construction dans `builder`, les
+contraintes dans `checks` ; ici on charge, on délègue, on sérialise.
+"""
+
+from datetime import date, timedelta
+
+from django.http import HttpRequest
+from django.shortcuts import get_object_or_404
+from ninja import Query, Router, Status
+
+from streaks.schemas import Detail
+
+from . import library, services
+from .checks import check_plan, missing, sport_counts, training_minutes
+from .models import Plan, Result, Session, Template, Week
+from .schemas import (
+    BriefIn,
+    BriefOut,
+    CurrentOut,
+    LibraryOut,
+    PlanDetailOut,
+    PlanOut,
+    PlanPatch,
+    PreviewOut,
+    ResultIn,
+    SessionIn,
+    SessionOut,
+    SessionPatch,
+    TemplateIn,
+    TemplateOut,
+    TodayOut,
+)
+
+router = Router()
+
+
+def session_out(session: Session, ref_day: date) -> dict:
+    fields = (
+        "id date planned_date time sport role title content duration hard race_kind result note"
+    )
+    row = {name: getattr(session, name) for name in fields.split()}
+    return row | {"late": services.is_late(session, ref_day)}
+
+
+def week_out(week: Week, ref_day: date) -> dict:
+    lines = services.week_lines(week)
+    sessions = list(week.sessions.all())
+    return {
+        "number": week.number,
+        "monday": week.monday,
+        "phase": week.phase,
+        "light": week.light,
+        "exempt": lines.exempt,
+        "focus": week.focus,
+        "minutes": training_minutes(lines),
+        "counts": sport_counts(lines.lines),
+        "missing": missing(lines),
+        "completion": services.completion(sessions, ref_day),
+        "sessions": [session_out(s, ref_day) for s in sessions],
+    }
+
+
+def plan_out(plan: Plan, ref_day: date) -> dict:
+    weeks = list(plan.weeks.all())
+    sessions = [s for w in weeks for s in w.sessions.all()]
+    last = weeks[-1].monday if weeks else plan.start_date
+    return {
+        "id": plan.id,
+        "title": plan.title,
+        "goal": plan.goal,
+        "race_kind": plan.race_kind,
+        "race_date": plan.race_date,
+        "start_date": plan.start_date,
+        "end_date": last + timedelta(days=6),
+        "days_to_race": (plan.race_date - ref_day).days if plan.race_date else None,
+        "archived": plan.archived_at is not None,
+        "deletable": all(s.result == Result.TODO for s in sessions),
+        "streak": plan.streak,
+        "contract": plan.contract,
+        "completion": services.completion(sessions, ref_day),
+    }
+
+
+def plan_detail(plan: Plan) -> dict:
+    ref_day = services.today()
+    return plan_out(plan, ref_day) | {
+        "weeks": [week_out(w, ref_day) for w in plan.weeks.all()],
+        "checks": services.plan_checks(plan),
+    }
+
+
+def _plans():
+    return Plan.objects.select_related("streak", "contract").prefetch_related("weeks__sessions")
+
+
+def _get_plan(plan_id: int) -> Plan:
+    return get_object_or_404(_plans(), pk=plan_id)
+
+
+def _get_session(session_id: int) -> Session:
+    return get_object_or_404(Session.objects.select_related("week__plan__streak"), pk=session_id)
+
+
+def _brief_data(payload: BriefIn) -> dict:
+    return payload.dict() | {"raw": payload.model_dump(mode="json")}
+
+
+@router.get("/defaults", response=BriefOut, summary="Réponses proposées par l'assistant")
+def defaults(request: HttpRequest):
+    return services.default_brief()
+
+
+@router.post(
+    "/preview", response={200: PreviewOut, 400: Detail}, summary="Plan construit, non enregistré"
+)
+def preview(request: HttpRequest, payload: BriefIn):
+    brief, weeks = services.draft(_brief_data(payload))
+    return {
+        "weeks": weeks,
+        "checks": check_plan(services.draft_lines(weeks)),
+        "advice": services.advice(brief, weeks),
+    }
+
+
+@router.get("/current", response=CurrentOut, summary="Plan en cours, avec semaines et séances")
+def current(request: HttpRequest):
+    plan = services.active_plan()
+    return {"plan": plan_detail(plan) if plan else None}
+
+
+@router.get("/today", response=TodayOut, summary="Séances du jour et séances en retard")
+def today(request: HttpRequest):
+    plan = services.active_plan()
+    if plan is None:
+        return {"plan": None, "week": None, "sessions": [], "late": []}
+    ref_day = services.today()
+    mine, late = services.today_sessions(plan)
+    number = next((s.week.number for s in mine), None)
+    return {
+        "plan": plan_out(plan, ref_day),
+        "week": number,
+        "sessions": [session_out(s, ref_day) for s in mine],
+        "late": [session_out(s, ref_day) for s in late],
+    }
+
+
+@router.get("/plans", response=list[PlanOut], summary="Plans en cours ou archivés")
+def list_plans(request: HttpRequest, archived: bool = Query(False)):
+    ref_day = services.today()
+    return [plan_out(p, ref_day) for p in _plans().filter(archived_at__isnull=not archived)]
+
+
+@router.post(
+    "/plans", response={201: PlanDetailOut, 400: Detail}, summary="Construit et enregistre un plan"
+)
+def create_plan(request: HttpRequest, payload: BriefIn):
+    plan = services.create_plan(_brief_data(payload))
+    return Status(201, plan_detail(_get_plan(plan.id)))
+
+
+@router.get("/plans/{plan_id}", response={200: PlanDetailOut, 404: Detail}, summary="Un plan")
+def get_plan(request: HttpRequest, plan_id: int):
+    return plan_detail(_get_plan(plan_id))
+
+
+@router.patch(
+    "/plans/{plan_id}",
+    response={200: PlanDetailOut, 400: Detail, 404: Detail},
+    summary="Titre, objectif, streak, contrat, archivage",
+)
+def update_plan(request: HttpRequest, plan_id: int, payload: PlanPatch):
+    services.update_plan(_get_plan(plan_id), payload.dict(exclude_unset=True))
+    return plan_detail(_get_plan(plan_id))
+
+
+@router.delete(
+    "/plans/{plan_id}",
+    response={204: None, 400: Detail, 404: Detail},
+    summary="Supprime un plan où rien n'a été validé",
+)
+def delete_plan(request: HttpRequest, plan_id: int):
+    services.delete_plan(_get_plan(plan_id))
+    return Status(204, None)
+
+
+@router.post(
+    "/plans/{plan_id}/sessions",
+    response={201: SessionOut, 400: Detail, 404: Detail},
+    summary="Ajoute une séance",
+)
+def add_session(request: HttpRequest, plan_id: int, payload: SessionIn):
+    session = services.add_session(_get_plan(plan_id), payload.dict())
+    return Status(201, session_out(session, services.today()))
+
+
+@router.patch(
+    "/sessions/{session_id}",
+    response={200: SessionOut, 400: Detail, 404: Detail},
+    summary="Déplace ou modifie une séance à faire",
+)
+def update_session(request: HttpRequest, session_id: int, payload: SessionPatch):
+    session = services.update_session(_get_session(session_id), payload.dict(exclude_unset=True))
+    return session_out(session, services.today())
+
+
+@router.post(
+    "/sessions/{session_id}/result",
+    response={200: SessionOut, 400: Detail, 404: Detail},
+    summary="Valide, saute ou remet à faire une séance",
+)
+def set_result(request: HttpRequest, session_id: int, payload: ResultIn):
+    session = services.set_result(_get_session(session_id), payload.result, payload.note)
+    return session_out(session, services.today())
+
+
+@router.delete(
+    "/sessions/{session_id}",
+    response={204: None, 400: Detail, 404: Detail},
+    summary="Retire une séance à faire",
+)
+def delete_session(request: HttpRequest, session_id: int):
+    services.delete_session(_get_session(session_id))
+    return Status(204, None)
+
+
+@router.get("/templates", response=LibraryOut, summary="Banque de séances")
+def list_templates(request: HttpRequest):
+    builtin = [{"id": None, **row} for row in library.builtin_summary()]
+    return {"mine": Template.objects.all(), "builtin": builtin}
+
+
+@router.post(
+    "/templates", response={201: TemplateOut, 400: Detail}, summary="Ajoute une séance à la banque"
+)
+def create_template(request: HttpRequest, payload: TemplateIn):
+    return Status(201, services.save_template(None, payload.dict()))
+
+
+@router.put(
+    "/templates/{template_id}",
+    response={200: TemplateOut, 400: Detail, 404: Detail},
+    summary="Modifie une séance de la banque",
+)
+def update_template(request: HttpRequest, template_id: int, payload: TemplateIn):
+    return services.save_template(get_object_or_404(Template, pk=template_id), payload.dict())
+
+
+@router.delete(
+    "/templates/{template_id}",
+    response={204: None, 404: Detail},
+    summary="Retire une séance de la banque",
+)
+def delete_template(request: HttpRequest, template_id: int):
+    get_object_or_404(Template, pk=template_id).delete()
+    return Status(204, None)

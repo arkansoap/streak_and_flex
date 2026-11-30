@@ -62,6 +62,7 @@ streak_and_flex/
 │   ├── agenda/            # Google Agenda : google.py (client REST), services.py (sync), api.py
 │   ├── contracts/         # contrats : models.py, services.py (règles), schemas.py, api.py, tests/
 │   ├── tasks/             # todo : models.py, services.py (règles), google_sync.py (Google Tasks), api.py, tests/
+│   ├── training/          # entraînement : builder.py (constructeur), checks.py (contrôle), library.py (séances), services.py, tests/
 │   ├── streaks/           # l'app métier
 │   │   ├── models.py      # Streak, CheckIn, enums Period / Level
 │   │   ├── services.py    # règles du streak (fonctions pures) — le cœur
@@ -73,10 +74,10 @@ streak_and_flex/
 │   └── pyproject.toml
 ├── frontend/
 │   ├── src/
-│   │   ├── api/           # types.ts (miroir des schémas), client.ts (fetch), streaks.ts, contracts.ts, tasks.ts, agenda.ts, auth.ts
-│   │   ├── hooks/         # keys.ts (clés du cache), useStreaks.ts, useContracts.ts, useTasks.ts, useAgenda.ts, useAutoSync.ts, useAuth.ts : React Query
+│   │   ├── api/           # types.ts (miroir des schémas), client.ts (fetch), streaks.ts, contracts.ts, tasks.ts, agenda.ts, auth.ts, training.ts
+│   │   ├── hooks/         # keys.ts (clés du cache), useStreaks.ts, useContracts.ts, useTasks.ts, useAgenda.ts, useAutoSync.ts, useAuth.ts, useTraining.ts : React Query
 │   │   ├── lib/           # dates, niveaux, statut, calendriers masqués : fonctions pures
-│   │   ├── components/    # StreakCard, LevelPicker, Heatmap, StatTile, EventList, Contract*, TaskRow, Layout, RequireAuth
+│   │   ├── components/    # StreakCard, LevelPicker, Heatmap, StatTile, EventList, Contract*, TaskRow, Layout, RequireAuth, SessionCard, TodayTraining
 │   │   ├── pages/         # TodayPage (accueil), TasksPages (onglet Tâches : liste, matrice), AgendaPage (sa vue Agenda), Contracts*, Streaks*
 │   │   ├── App.tsx        # routes
 │   │   ├── main.tsx       # providers

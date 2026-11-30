@@ -21,6 +21,7 @@ import { Link } from "react-router-dom";
 import type { Streak, TodayStatus } from "../api/types";
 import { EventList } from "../components/EventList";
 import { StreakCard } from "../components/StreakCard";
+import { TodayTraining } from "../components/TodayTraining";
 import { TaskList, TaskQuickAdd } from "../components/TaskRow";
 import { useAgenda, useGoogleStatus } from "../hooks/useAgenda";
 import { useContractAlerts } from "../hooks/useContracts";
@@ -77,6 +78,8 @@ export function TodayPage() {
 
       <div className="today-grid">
         <div className="today-main">
+          <TodayTraining />
+
           {streaks.data.length === 0 ? (
             <div className="empty today-due">
               <h2>Pas encore de streak</h2>

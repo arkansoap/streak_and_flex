@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     "agenda",
     "contracts",
     "tasks",
+    "training",
 ]
 
 MIDDLEWARE = [

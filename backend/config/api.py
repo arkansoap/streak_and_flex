@@ -24,6 +24,8 @@ from streaks.api import router as streaks_router
 from streaks.services import StreakError
 from tasks.api import router as tasks_router
 from tasks.services import TaskError
+from training.api import router as training_router
+from training.services import TrainingError
 
 api = NinjaAPI(
     title="Streak & Flex API",
@@ -37,6 +39,7 @@ api.add_router("/auth", auth_router, tags=["auth"])
 api.add_router("/streaks", streaks_router, tags=["streaks"])
 api.add_router("/contracts", contracts_router, tags=["contracts"])
 api.add_router("/tasks", tasks_router, tags=["tasks"])
+api.add_router("/training", training_router, tags=["training"])
 api.add_router("/google", google_router, tags=["google"])
 api.add_router("/agenda", agenda_router, tags=["agenda"])
 
@@ -55,6 +58,12 @@ def on_streak_error(request: HttpRequest, exc: StreakError):
 
 @api.exception_handler(TaskError)
 def on_task_error(request: HttpRequest, exc: TaskError):
+    return api.create_response(request, {"detail": str(exc)}, status=400)
+
+
+@api.exception_handler(TrainingError)
+def on_training_error(request: HttpRequest, exc: TrainingError):
+    """Plan impossible ou règle d'entraînement violée → 400 lisible."""
     return api.create_response(request, {"detail": str(exc)}, status=400)
 
 

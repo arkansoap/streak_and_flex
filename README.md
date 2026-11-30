@@ -71,6 +71,7 @@ conventions : [docs/DEV.md](docs/DEV.md).
 | [docs/DEV.md](docs/DEV.md) | Installation, commandes, structure, conventions, mémo Vue → React |
 | [docs/DATA_MODEL.md](docs/DATA_MODEL.md) | Modèles et règles de calcul du streak |
 | [docs/API.md](docs/API.md) | Contrat de l'API `/api/streaks` |
+| [docs/TRAINING.md](docs/TRAINING.md) | Entraînement : assistant, règles de construction, validation des séances |
 | [docs/AGENDA.md](docs/AGENDA.md) | Google Agenda : fonctionnement, configuration OAuth |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | Mise en prod, mises à jour, sauvegardes |
 

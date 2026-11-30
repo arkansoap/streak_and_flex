@@ -40,3 +40,13 @@ export const agendaKeys = {
   events: ["agenda"] as const,
   range: (start: string, end: string) => ["agenda", start, end] as const,
 };
+
+export const trainingKeys = {
+  all: ["training"] as const,
+  current: ["training", "current"] as const,
+  today: ["training", "today"] as const,
+  archived: ["training", "archived"] as const,
+  one: (id: number) => ["training", "plan", id] as const,
+  defaults: ["training", "defaults"] as const,
+  library: ["training", "library"] as const,
+};

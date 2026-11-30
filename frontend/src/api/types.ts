@@ -351,3 +351,178 @@ export interface TaskInput {
 /** `Partial<T>` rend tous les champs facultatifs ; on y ajoute `done` pour cocher ou rouvrir. */
 export type TaskPatch = Partial<TaskInput> & { done?: boolean };
 
+
+/* --- Entraînement (backend/training/schemas.py) ---------------------------------------- */
+
+export type CoreSport = "swim" | "bike" | "run";
+export type Sport = CoreSport | "strength" | "recovery" | "race";
+export type Phase = "base" | "develop" | "specific" | "taper" | "race" | "recover";
+export type RaceKind = "run10" | "half" | "marathon" | "trail" | "tri_s" | "tri_m" | "tri_l";
+export type SessionRole =
+  | "run_long"
+  | "run_quality"
+  | "run_easy"
+  | "bike_long"
+  | "bike_easy"
+  | "swim"
+  | "strength"
+  | "recovery"
+  | "race";
+export type SessionResult = "todo" | "done" | "adapted" | "minimum" | "skipped";
+
+export interface FixedSlot {
+  sport: CoreSport | "strength";
+  label: string;
+  minutes: number;
+  time: string | null;
+  hard: boolean;
+}
+
+export interface BriefDay {
+  sessions: number;
+  minutes: number;
+  fixed: FixedSlot[];
+  /** Streaks hebdomadaires déjà planifiés ce jour-là : pour information, l'API ne le relit pas. */
+  busy?: string[];
+}
+
+export interface SideRace {
+  date: string;
+  kind: RaceKind;
+  name: string;
+}
+
+/** Les réponses de l'assistant : mêmes réponses, même plan, en aperçu comme à la création. */
+export interface TrainingBrief {
+  title: string;
+  goal: string;
+  start: string;
+  weeks: number;
+  race_kind: RaceKind | "";
+  race_date: string | null;
+  race_name: string;
+  goal_time: string;
+  ref_10k: string;
+  side_races: SideRace[];
+  days: BriefDay[];
+  rest_day: number;
+  /** `Record<CoreSport, number>` : un objet avec exactement une clé par sport. */
+  minutes: Record<CoreSport, number>;
+  emphasis: CoreSport | "";
+  strength: number;
+  trail: boolean;
+  streak_id: number | null;
+  contract_id: number | null;
+}
+
+export interface PlanCheck {
+  code: string;
+  ok: boolean;
+  text: string;
+  weeks: number[];
+}
+
+/** Ce qu'une séance d'aperçu et une séance enregistrée ont en commun. */
+export interface SessionCore {
+  date: string;
+  time: string | null;
+  sport: Sport;
+  role: SessionRole;
+  title: string;
+  content: string;
+  duration: number;
+  hard: boolean;
+}
+
+interface WeekCore {
+  number: number;
+  monday: string;
+  phase: Phase;
+  light: boolean;
+  exempt: boolean;
+  focus: string;
+  minutes: number;
+}
+
+export interface DraftWeek extends WeekCore {
+  sessions: SessionCore[];
+}
+
+export interface PlanPreview {
+  weeks: DraftWeek[];
+  checks: PlanCheck[];
+  advice: string[];
+}
+
+export interface TrainingSession extends SessionCore {
+  id: number;
+  planned_date: string;
+  race_kind: string;
+  result: SessionResult;
+  note: string;
+  late: boolean;
+}
+
+export interface Completion {
+  due: number;
+  done: number;
+  full: number;
+  rate: number | null;
+}
+
+export interface TrainingWeek extends WeekCore {
+  counts: Record<CoreSport, number>;
+  /** `Partial<…>` : seules les clés des sports qui manquent sont présentes. */
+  missing: Partial<Record<CoreSport, number>>;
+  completion: Completion;
+  sessions: TrainingSession[];
+}
+
+export interface TrainingPlan {
+  id: number;
+  title: string;
+  goal: string;
+  race_kind: string;
+  race_date: string | null;
+  start_date: string;
+  end_date: string;
+  days_to_race: number | null;
+  archived: boolean;
+  deletable: boolean;
+  streak: Pick<Streak, "id" | "name" | "emoji" | "full_label" | "simplified_label" | "minimum_label"> | null;
+  contract: ContractRef | null;
+  completion: Completion;
+}
+
+export interface TrainingPlanDetail extends TrainingPlan {
+  weeks: TrainingWeek[];
+  checks: PlanCheck[];
+}
+
+export interface TrainingToday {
+  plan: TrainingPlan | null;
+  week: number | null;
+  sessions: TrainingSession[];
+  late: TrainingSession[];
+}
+
+export type PlanPatch = Partial<{ title: string; goal: string; streak_id: number | null; contract_id: number | null; archived: boolean }>;
+export type SessionInput = Pick<SessionCore, "date" | "role" | "title" | "content" | "duration" | "hard" | "time">;
+
+export interface TemplateInput {
+  role: SessionRole;
+  phases: Phase[];
+  title: string;
+  content: string;
+  duration: number | null;
+}
+
+export interface SessionTemplate extends TemplateInput {
+  /** `null` pour les séances d'origine, qui ne se modifient pas. */
+  id: number | null;
+}
+
+export interface TrainingLibrary {
+  mine: SessionTemplate[];
+  builtin: SessionTemplate[];
+}

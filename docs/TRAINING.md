@@ -60,9 +60,52 @@ Ce sont des règles générales : elles ne voient ni la fatigue ni les blessures
 
 ## Banque de séances
 
-Les séances d'origine sont dans `training/library.py`. Celles ajoutées dans l'app
-(`Template`) alternent avec elles au prochain plan construit, si elles tiennent dans le créneau.
-Un plan déjà créé ne change pas.
+La banque réunit les séances d'origine (`training/catalog.py`) et celles ajoutées dans l'app. Une
+séance est une suite de blocs, la même chose pour les trois sports et le renfo :
+
+| Bloc | Contenu |
+|---|---|
+| Effort continu | Durée ou distance, intensité |
+| Répétitions | Nombre, durée ou distance, intensité, récupération, séries éventuelles |
+| Exercice (renfo) | Nom, séries, répétitions ou durée, récupération |
+| Texte libre | Texte, et une durée si elle compte |
+
+- **Fourchettes** : « 8 à 12 » ou « 40 à 90 min ». Toutes celles d'une séance avancent ensemble ;
+  le plan prend la plus grande version qui tient dans la durée visée.
+- **Enchaînement** : un bloc peut porter un autre sport que sa séance.
+- **Ce qui se déduit des blocs** : durée, distance nagée, difficulté, texte. Une séance est dure
+  à partir de 8 min d'effort dur (la moitié du temps à allure modérée à pied compte aussi). Une
+  natation n'est jamais dure : c'est la fatigue des jambes qu'on espace. La difficulté peut être
+  imposée à la main.
+- **Intensité** : en ressenti, ou en allure si le repère du sport est connu (10 km, 400 m nage
+  libre, FTP ; « Mes repères »). Trois séances « Test » servent à les trouver.
+- **Usage** : proposée dans les plans, à choisir à la main, ou désactivée. Une favorite compte
+  moitié moins dans le tour de rôle, donc revient plus souvent.
+- **Séance d'origine** : se modifie, se désactive, se rétablit ; ne se supprime pas. Un favori ou
+  un usage ne fige pas son contenu, une modification si.
+- **Matériel** : une étiquette, qui ne bloque rien.
+
+### Ce que le plan y prend
+
+Parmi les séances du type voulu, ouvertes aux plans, de la bonne phase et de la bonne course, qui
+tiennent dans le créneau : d'abord une qu'on n'a pas faite depuis trois semaines, sur un autre
+thème que le reste de la semaine, assez longue, et la moins utilisée. Une séance plus courte que le
+minimum de son type n'est pas proposée. Une séance dure posée sur un créneau facile n'est prise que
+si ni ce jour, ni la veille, ni le lendemain n'est dur. Un type vidé reçoit une séance de base, et
+la banque le signale. Le vélo de qualité apparaît en développement et en spécifique, pour un
+triathlon ou si le vélo est le sport à renforcer, quand il ne coûte aucune autre séance.
+
+Une séance posée dans un plan est une copie : modifier la banque ne touche aucun plan. Sur une
+séance du plan, « Remplacer » propose une autre séance équivalente (jamais plus dure) ou la liste
+du même sport ; « Ajouter cette séance à la banque » reprend ses blocs, ou relit son texte.
+
+### Import par collage
+
+Une séance par ligne, ou des séances séparées par une ligne vide. Exemples compris :
+`20' EF + 3x3 km AS42 (R=3')`, `2x(10x30"/30") VMA R=3'`, `8 à 12 x 100 pull R=20s`,
+`1h45 dont 2x20' AS42`, `Squats 3x15`. Ce qui n'est pas compris reste en texte et est signalé, une
+intensité absente est supposée et signalée. Rien n'est enregistré avant validation, et tout l'est
+d'un coup ou pas du tout.
 
 ## Plans
 
@@ -71,8 +114,10 @@ validé peut être supprimé. Les réponses de l'assistant sont gardées dans `P
 
 ## Côté code
 
-- `backend/training/` : `models.py`, `library.py` (séances, allures), `builder.py`
-  (construction), `checks.py` (contrôle), `services.py` (règles de suivi), `api.py`.
+- `backend/training/` : `models.py`, `library.py` (chronos), `blocks.py` (blocs, intensités),
+  `catalog.py` (séances d'origine), `importer.py` (texte collé), `bank.py` (règles de la banque),
+  `builder.py` (construction), `checks.py` (contrôle), `services.py` (règles de suivi), `api.py`.
 - Front : `pages/TrainingPages.tsx` (semaine, plan), `TrainingBuilderPage.tsx`,
-  `TrainingLibraryPage.tsx`, `components/SessionCard.tsx`, `TodayTraining.tsx`,
-  `hooks/useTraining.ts`, `lib/training.ts`.
+  `TrainingLibraryPage.tsx`, `TemplateFormPage.tsx`, `TemplateImportPage.tsx`,
+  `components/BlockEditor.tsx`, `TemplateEditor.tsx`, `SessionCard.tsx`, `TodayTraining.tsx`,
+  `hooks/useTraining.ts`, `lib/training.ts`, `lib/blocks.ts`.

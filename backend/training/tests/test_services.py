@@ -308,23 +308,6 @@ def test_edited_week_shows_what_is_missing(plan):
 
 
 @pytest.mark.django_db
-def test_library_and_custom_template():
-    body = {"role": "run_quality", "phases": ["base"], "title": "Côtes", "duration": 50}
-    r = client.post("/training/templates", json=body)
-    assert r.status_code == 201, r.json()
-    tid = r.json()["id"]
-    r = client.put(f"/training/templates/{tid}", json={**body, "title": "Côtes longues"})
-    assert r.json()["title"] == "Côtes longues"
-    library = client.get("/training/templates").json()
-    assert len(library["mine"]) == 1 and len(library["builtin"]) > 20
-    preview = client.post("/training/preview", json=brief()).json()
-    titles = [s["title"] for w in preview["weeks"] for s in w["sessions"]]
-    assert "Côtes longues" in titles
-    assert client.post("/training/templates", json={**body, "duration": None}).status_code == 400
-    assert client.delete(f"/training/templates/{tid}").status_code == 204
-
-
-@pytest.mark.django_db
 def test_advice_warns_about_a_hard_goal_and_a_low_volume():
     payload = brief(
         race_kind="marathon",

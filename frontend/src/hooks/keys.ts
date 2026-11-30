@@ -49,4 +49,7 @@ export const trainingKeys = {
   one: (id: number) => ["training", "plan", id] as const,
   defaults: ["training", "defaults"] as const,
   library: ["training", "library"] as const,
+  templatePreview: (input: unknown) => ["training-preview", input] as const,
+  options: (id: number) => ["training", "options", id] as const,
+  sessionTemplate: (id: number) => ["training", "session-template", id] as const,
 };

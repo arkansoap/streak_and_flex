@@ -57,6 +57,9 @@ si uv se plaint d'un venv étranger.
   (fonctions pures, déterministes, sans IA) et jugé par `checks.py`, qui ne partage pas son
   code : ne jamais faire importer l'un par l'autre. Suivi dans `services.py` ; une validation
   peut améliorer la coche du streak, jamais la baisser.
+- Banque de séances (`training/blocks.py`, `catalog.py`, `bank.py`) : une séance est une suite de
+  blocs ; durée, difficulté et texte s'en déduisent côté serveur, jamais dans le front. Une clé de
+  `catalog.py` ne se renomme pas. L'import (`importer.py`) ne devine rien : le doute reste en texte.
 - Connexion (`backend/accounts/`) : API fermée par défaut (`auth=SessionAuth()` dans
   `config/api.py`), une route ouverte le dit avec `auth=None` et s'ajoute à `OPEN_ROUTES` du test.
   Tests d'un domaine : `config.testing.LoggedInClient`. Côté front, `RequireAuth` garde toutes

@@ -8,7 +8,7 @@ from ninja import Field, Schema
 
 from streaks.schemas import ContractRefOut
 
-from .models import Phase, RaceKind, Result, Role, Sport
+from .models import Phase, RaceKind, Result, Role, Sport, Usage
 
 TrainableSport = Literal["swim", "bike", "run", "strength"]
 CoreSport = Literal["swim", "bike", "run"]
@@ -215,23 +215,105 @@ class ResultIn(Schema):
     note: str | None = None
 
 
+class BlockIn(Schema):
+    """Un bloc de séance, à plat (voir `blocks.Block`). La cohérence est vérifiée par la banque."""
+
+    kind: Literal["effort", "repeat", "exercise", "text"] = "effort"
+    sport: CoreSport | Literal[""] = ""
+    zone: str = Field("", max_length=20)
+    value: float = Field(0, ge=0, le=100_000)
+    value_max: float | None = Field(None, ge=0, le=100_000)
+    unit: Literal["s", "min", "m", "km", "reps"] = "min"
+    reps: int = Field(1, ge=1, le=60)
+    reps_max: int | None = Field(None, ge=1, le=60)
+    sets: int = Field(1, ge=1, le=20)
+    rest: float = Field(0, ge=0, le=10_000)
+    rest_unit: Literal["s", "min", "m"] = "s"
+    set_rest: float = Field(0, ge=0, le=60)
+    name: str = Field("", max_length=80)
+    note: str = Field("", max_length=2000)
+
+
 class TemplateIn(Schema):
     role: Role
-    phases: list[Phase] = []
     title: str = Field(..., max_length=120)
-    content: str = ""
-    duration: int | None = Field(None, ge=10, le=600)
+    blocks: list[BlockIn]
+    phases: list[Phase] = []
+    races: list[RaceKind] = []
+    gear: list[str] = []
+    usage: Usage = Usage.AUTO
+    favorite: bool = False
+    hard: bool | None = None
 
 
-class TemplateOut(Schema):
-    id: int | None
-    role: Role
-    phases: list[Phase]
-    title: str
-    content: str
-    duration: int | None
+class TemplateOut(TemplateIn):
+    """Une séance de la banque, avec ce qui se déduit de ses blocs."""
+
+    key: str
+    origin: bool
+    edited: bool
+    sport: Sport
+    is_hard: bool
+    intensity: Literal["easy", "moderate", "hard"]
+    min_duration: int
+    max_duration: int
+    min_meters: int | None
+    max_meters: int | None
+    lines: list[str]
+
+
+class TemplateFlags(Schema):
+    usage: Usage | None = None
+    favorite: bool | None = None
+
+
+class TemplatesIn(Schema):
+    templates: list[TemplateIn] = Field(..., min_length=1, max_length=60)
+
+
+class ImportIn(Schema):
+    text: str
+    sport: TrainableSport | Literal[""] = ""
+    per_line: bool = False
+
+
+class ImportDraftOut(Schema):
+    """Une séance lue dans un texte collé. `error` : pourquoi elle ne peut pas être enregistrée."""
+
+    input: TemplateIn
+    source: str
+    unread: list[str]
+    guessed: list[str]
+    preview: TemplateOut | None
+    error: str
+
+
+class ZoneOut(Schema):
+    key: str
+    label: str
+    feel: str
+
+
+class BenchmarksIn(Schema):
+    run_10k: str = Field("", max_length=12)
+    swim_400: str = Field("", max_length=12)
+    ftp: int | None = Field(None, ge=50, le=600)
 
 
 class LibraryOut(Schema):
-    mine: list[TemplateOut]
-    builtin: list[TemplateOut]
+    templates: list[TemplateOut]
+    gaps: list[str]
+    zones: dict[str, list[ZoneOut]]
+    gear: dict[str, str]
+    benchmarks: BenchmarksIn
+
+
+class SwapOptionOut(Schema):
+    fits: bool
+    template: TemplateOut
+
+
+class SwapIn(Schema):
+    """`key` vide : l'app propose une autre séance équivalente."""
+
+    key: str | None = None

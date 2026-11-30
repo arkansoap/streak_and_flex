@@ -49,6 +49,7 @@ class Role(models.TextChoices):
     RUN_QUALITY = "run_quality", "Course : qualité"
     RUN_EASY = "run_easy", "Course : footing"
     BIKE_LONG = "bike_long", "Vélo long"
+    BIKE_QUALITY = "bike_quality", "Vélo : qualité"
     BIKE_EASY = "bike_easy", "Vélo souple"
     SWIM = "swim", "Natation"
     STRENGTH = "strength", "Renfo"
@@ -61,6 +62,7 @@ ROLE_SPORT = {
     Role.RUN_QUALITY: Sport.RUN,
     Role.RUN_EASY: Sport.RUN,
     Role.BIKE_LONG: Sport.BIKE,
+    Role.BIKE_QUALITY: Sport.BIKE,
     Role.BIKE_EASY: Sport.BIKE,
     Role.SWIM: Sport.SWIM,
     Role.STRENGTH: Sport.STRENGTH,
@@ -145,6 +147,12 @@ class Session(models.Model):
     content = models.TextField(blank=True)
     duration = models.PositiveSmallIntegerField(default=0, help_text="Minutes prévues.")
     hard = models.BooleanField(default=False, help_text="Séance dure : jamais deux d'affilée.")
+    template_key = models.CharField(
+        max_length=40, blank=True, help_text="Séance de la banque dont elle est une copie."
+    )
+    blocks = models.JSONField(
+        default=list, help_text="Blocs de la copie. Vide si le texte a été réécrit à la main."
+    )
     race_kind = models.CharField(max_length=10, choices=RaceKind.choices, blank=True)
     auto = models.BooleanField(
         default=False,
@@ -185,20 +193,60 @@ class DayMark(models.Model):
         return f"{self.streak} — {self.date}"
 
 
-class Template(models.Model):
-    """Séance ajoutée à la banque par Thibault ; celles d'origine sont dans `library.py`."""
+class Usage(models.TextChoices):
+    AUTO = "auto", "Proposée dans les plans"
+    MANUAL = "manual", "À choisir à la main"
+    OFF = "off", "Désactivée"
 
+
+class Template(models.Model):
+    """
+    Séance de la banque. Deux cas :
+
+    - `origin` vide : une séance ajoutée par Thibault ;
+    - `origin` renseigné : ses réglages sur une séance de `catalog.py`. Tant que `edited` est
+      faux, seuls l'usage et le favori viennent d'ici et le contenu reste celui du catalogue.
+      Supprimer la ligne rétablit la séance d'origine.
+    """
+
+    origin = models.CharField(max_length=40, blank=True)
+    edited = models.BooleanField(default=False)
     role = models.CharField(max_length=12, choices=Role.choices)
-    phases = models.JSONField(default=list, help_text="Phases où elle sert. Vide : toutes.")
     title = models.CharField(max_length=120)
-    content = models.TextField(blank=True)
-    duration = models.PositiveSmallIntegerField(
-        null=True, blank=True, help_text="Minutes, échauffement compris. Vide : selon la semaine."
+    blocks = models.JSONField(default=list)
+    phases = models.JSONField(default=list, help_text="Phases où elle sert. Vide : toutes.")
+    races = models.JSONField(default=list, help_text="Courses qu'elle prépare. Vide : toutes.")
+    gear = models.JSONField(default=list, help_text="Matériel ou lieu utile.")
+    usage = models.CharField(max_length=6, choices=Usage.choices, default=Usage.AUTO)
+    favorite = models.BooleanField(default=False)
+    hard = models.BooleanField(
+        null=True, blank=True, help_text="Difficulté imposée. Vide : déduite des blocs."
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["role", "created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["origin"], condition=~models.Q(origin=""), name="one_template_per_origin"
+            )
+        ]
 
     def __str__(self) -> str:
         return self.title
+
+
+class Benchmarks(models.Model):
+    """Repères d'allure, une seule ligne. Tous facultatifs."""
+
+    run_10k = models.FloatField(null=True, blank=True, help_text="Secondes sur 10 km.")
+    swim_400 = models.FloatField(null=True, blank=True, help_text="Secondes sur 400 m.")
+    ftp = models.PositiveSmallIntegerField(null=True, blank=True, help_text="Watts.")
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(id=1), name="single_benchmarks_row")
+        ]
+
+    def __str__(self) -> str:
+        return "Repères"

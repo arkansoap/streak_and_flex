@@ -147,5 +147,15 @@ Règles : docs/TRAINING.md. `BriefIn` = les réponses de l'assistant.
 | PATCH | `/training/sessions/{id}` | `SessionPatch` | `SessionOut` | Modifie ; `date` déplace. 400 si la séance est traitée |
 | POST | `/training/sessions/{id}/result` | `{"result", "note"?}` | `SessionOut` | `done`, `adapted`, `minimum`, `skipped`, ou `todo` pour annuler ; met le streak d'accord |
 | DELETE | `/training/sessions/{id}` | | `204` | Retire une séance à faire |
-| GET | `/training/templates` | | `{"mine", "builtin"}` | Banque de séances |
-| POST, PUT, DELETE | `/training/templates[/{id}]` | `TemplateIn` | `TemplateOut` / `204` | Mes séances de la banque |
+| GET | `/training/sessions/{id}/options` | | `SwapOptionOut[]` | Séances de la banque du même sport ; `fits` : tient dans la durée prévue |
+| POST | `/training/sessions/{id}/swap` | `{"key"?}` | `SessionOut` | Remplace par une copie de la banque ; sans clé, une autre proposition équivalente |
+| GET | `/training/sessions/{id}/template` | | `TemplateIn` | La séance, prête à entrer dans la banque |
+| GET | `/training/templates` | | `LibraryOut` | Banque, types vides, intensités, matériel, repères |
+| POST | `/training/templates` | `TemplateIn` | `201 TemplateOut` | Ajoute une séance |
+| POST | `/training/templates/preview` | `TemplateIn` | `TemplateOut` | Ce qui se déduit des blocs ; n'écrit rien |
+| PUT | `/training/templates/{key}` | `TemplateIn` | `TemplateOut` | Modifie, séance d'origine comprise (`m12` : une des miennes) |
+| PATCH | `/training/templates/{key}` | `{"usage"?, "favorite"?}` | `TemplateOut` | Sans toucher au contenu |
+| DELETE | `/training/templates/{key}` | | `204` | Supprime une des miennes, rétablit une séance d'origine |
+| POST | `/training/templates/import/preview` | `{"text", "sport", "per_line"}` | `ImportDraftOut[]` | Ce que l'app comprend ; n'écrit rien |
+| POST | `/training/templates/import` | `{"templates": TemplateIn[]}` | `201 TemplateOut[]` | Toutes ou aucune |
+| PUT | `/training/benchmarks` | `BenchmarksIn` | `BenchmarksIn` | Repères : 10 km, 400 m, FTP |

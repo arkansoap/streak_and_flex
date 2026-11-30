@@ -2,7 +2,7 @@
 
 from django.contrib import admin
 
-from .models import Plan, Session, Template, Week
+from .models import Benchmarks, Plan, Session, Template, Week
 
 
 @admin.register(Plan)
@@ -23,4 +23,8 @@ class SessionAdmin(admin.ModelAdmin):
 
 @admin.register(Template)
 class TemplateAdmin(admin.ModelAdmin):
-    list_display = ("title", "role", "duration")
+    list_display = ("title", "role", "origin", "edited", "usage")
+    list_filter = ("role", "usage")
+
+
+admin.site.register(Benchmarks)

@@ -8,19 +8,18 @@ from datetime import date, time, timedelta
 
 import pytest
 
-from training import library
+from training import blocks, catalog, library
 from training.builder import (
     MIN_WEEKS,
     Brief,
     BuilderError,
-    CustomTemplate,
     Day,
     FixedSlot,
     SideRace,
     build,
 )
 from training.checks import Line, WeekLines, check_plan, sport_counts
-from training.models import TRIATHLONS, Phase, RaceKind, Role, Sport
+from training.models import ROLE_SPORT, TRIATHLONS, Phase, RaceKind, Role, Sport
 
 START = date(2026, 12, 7)
 ORDINARY = (Phase.BASE, Phase.DEVELOP, Phase.SPECIFIC, Phase.TAPER)
@@ -187,20 +186,116 @@ def test_hard_club_slot_next_to_a_race_is_eased():
     assert [s for s in weeks[5].sessions if s.title == "Piste"][0].hard
 
 
-def test_custom_template_is_used_when_it_fits():
-    mine = CustomTemplate(Role.RUN_QUALITY, [], "Ma séance", "Piste.", 60)
-    too_long = CustomTemplate(Role.RUN_QUALITY, [], "Trop longue", "", 200)
-    titles = [s.title for w in build(brief(templates=[mine, too_long])) for s in w.sessions]
-    assert "Ma séance" in titles
-    assert "Trop longue" not in titles
+def own(title, value, **more):
+    body = [catalog.effort(value, "easy")]
+    return blocks.Entry(f"m-{title}", Role.RUN_QUALITY, title, body, **more)
 
 
-def test_shortened_session_keeps_its_text_in_step():
-    """L'écrêtage raccourcit une séance : le texte doit annoncer la même durée."""
-    for week in build(brief(minutes={Sport.RUN: 330, Sport.BIKE: 300, Sport.SWIM: 120})):
+def with_bank(*entries, **changes):
+    return build(brief(library=[*catalog.ENTRIES, *entries], **changes))
+
+
+def titles(weeks):
+    return [s.title for w in weeks for s in w.sessions]
+
+
+def test_own_session_is_used_when_it_fits():
+    weeks = with_bank(own("Ma séance", 55, favorite=True), own("Trop longue", 200))
+    assert "Ma séance" in titles(weeks)
+    assert "Trop longue" not in titles(weeks)
+
+
+@pytest.mark.parametrize("usage", ["manual", "off"])
+def test_only_sessions_open_to_plans_are_proposed(usage):
+    assert "Ma séance" not in titles(with_bank(own("Ma séance", 55, usage=usage, favorite=True)))
+
+
+def test_a_session_waits_three_weeks_before_coming_back():
+    """Sauf quand un type n'en a pas assez pour tourner : ici la qualité en phase de base."""
+    weeks = build(brief())
+    for role in (Role.RUN_QUALITY, Role.SWIM):
+        seen = {}
+        for week in weeks:
+            for s in week.sessions:
+                if s.role == role and s.template_key:
+                    gap = week.number - seen.get(s.template_key, -9)
+                    assert gap >= 3, (s.title, week.number)
+                    seen[s.template_key] = week.number
+
+
+def test_the_two_swims_of_a_week_have_different_themes():
+    for week in build(brief()):
+        themes = [
+            blocks.focus(s.entry.blocks, s.role)
+            for s in week.sessions
+            if s.role == Role.SWIM and s.entry.key
+        ]
+        assert len(themes) == len(set(themes)), week.number
+
+
+def test_favorites_come_back_more_often():
+    def count(favorite):
+        mine = own("Ma séance", 55, favorite=favorite, phases=[Phase.DEVELOP, Phase.SPECIFIC])
+        return titles(with_bank(mine, race_date=START + timedelta(weeks=30, days=-1))).count(
+            "Ma séance"
+        )
+
+    assert count(True) > count(False) > 0
+
+
+def test_a_hard_bike_session_never_lands_next_to_a_hard_day():
+    """Le défaut d'avant : une séance ajoutée en « vélo souple » n'était jamais vue comme dure."""
+    hard = blocks.Entry(
+        "m-hard",
+        Role.BIKE_EASY,
+        "Intervalles vélo",
+        [catalog.effort(10, "easy"), catalog.reps(5, 3, "min", "vo2", 2, "min")],
+        favorite=True,
+    )
+    assert hard.is_hard
+    weeks = build(brief(library=[hard]))
+    assert failed(weeks) == []
+    assert "Intervalles vélo" not in titles(weeks)
+    # Une semaine où un jour est libre de tout effort dur à côté : elle y est acceptée.
+    d = days()
+    d[3] = Day(2, 150)
+    open_week = build(brief(days=d, library=[hard], emphasis=Sport.BIKE, strength=0))
+    assert failed(open_week) == []
+
+
+def test_triathlon_gets_a_bike_quality_session():
+    weeks = build(brief(race_kind=RaceKind.TRI_M))
+    assert failed(weeks) == []
+    assert any(s.role == Role.BIKE_QUALITY for w in weeks for s in w.sessions)
+    assert not any(
+        s.role == Role.BIKE_QUALITY for w in weeks if w.phase == Phase.BASE for s in w.sessions
+    )
+
+
+def test_an_empty_bank_still_gives_a_plan():
+    weeks = build(brief(library=[]))
+    assert failed(weeks) == []
+    assert all(s.duration for w in weeks for s in w.sessions if s.role != Role.RACE)
+
+
+def test_sessions_match_their_blocks():
+    """Durée, texte et blocs disent la même chose, y compris après l'écrêtage."""
+    b = brief(minutes={Sport.RUN: 330, Sport.BIKE: 300, Sport.SWIM: 120})
+    for week in build(b):
         for s in week.sessions:
-            if s.role in (Role.RUN_LONG, Role.RUN_EASY, Role.BIKE_EASY) and not s.race_kind:
-                assert s.content.startswith(f"{s.duration}'"), (s.title, s.duration, s.content)
+            if s.entry:
+                assert s.duration == blocks.total_minutes(s.blocks, s.role, 0, b.refs)
+                assert s.content == "\n".join(blocks.lines(s.blocks, s.role, b.refs))
+
+
+def test_quality_sessions_grow_with_the_volume():
+    small = build(brief(minutes={Sport.RUN: 120, Sport.BIKE: 120, Sport.SWIM: 60}))
+    large = build(brief(minutes={Sport.RUN: 300, Sport.BIKE: 120, Sport.SWIM: 60}))
+
+    def quality(weeks):
+        return sum(s.duration for w in weeks for s in w.sessions if s.role == Role.RUN_QUALITY)
+
+    assert quality(large) > quality(small)
 
 
 @pytest.mark.parametrize(
@@ -225,6 +320,30 @@ def test_fixed_slot_on_the_rest_day_is_refused():
     d[0] = Day(1, 60, [FixedSlot(Sport.SWIM, "Club", 60)])
     with pytest.raises(BuilderError, match="jour de récupération"):
         build(brief(days=d))
+
+
+def random_bank(rng):
+    """Une banque au hasard : séances d'origine en vrac, plus des séances libres, dures ou non."""
+    entries = rng.sample(catalog.ENTRIES, 25)
+    for index in range(10):
+        body = [catalog.effort(rng.choice([20, 45, 90]), "easy", to=rng.choice([None, 150]))]
+        entries.append(
+            blocks.Entry(
+                f"m{index}",
+                rng.choice([r for r in catalog.FALLBACKS if r != Role.STRENGTH]),
+                f"Perso {index}",
+                body,
+                favorite=rng.random() < 0.5,
+                hard=rng.choice([None, True, False]),
+            )
+        )
+    return [
+        e
+        for e in entries
+        if all(
+            b.zone in blocks.ZONES[b.sport or ROLE_SPORT[e.role]] or not b.zone for b in e.blocks
+        )
+    ]
 
 
 def test_random_answers_are_either_kept_or_refused():
@@ -269,6 +388,7 @@ def test_random_answers_are_either_kept_or_refused():
                 else []
             ),
             trail=rng.random() < 0.3,
+            library=rng.choice([catalog.ENTRIES, catalog.ENTRIES, random_bank(rng), []]),
         )
         try:
             weeks = build(b)
@@ -301,12 +421,12 @@ def test_parse_time():
 
 def test_paces_match_his_known_references():
     """10 km en 38' : marathon vers 4'09/km, son plan vise 4'10."""
-    paces = library.build_paces(2280, RaceKind.MARATHON, None)
-    assert 245 <= paces.table["marathon"] <= 252
-    goal = library.build_paces(2280, RaceKind.MARATHON, 10740)
-    assert library.format_pace(goal.table["race"]) == "4'15"
-    assert "4'15/km" in goal.text("race")
-    assert "/km" not in library.build_paces(None, "", None).text("10k")
+    refs = blocks.References(run_10k=2280, race_kind=RaceKind.MARATHON)
+    assert 245 <= refs.run_pace("marathon") <= 252
+    goal = blocks.References(run_10k=2280, race_kind=RaceKind.MARATHON, goal=10740)
+    assert library.format_pace(goal.run_pace("race")) == "4'15"
+    assert goal.pace_text(Sport.RUN, "race") == "4'15/km"
+    assert "/km" not in blocks.NO_REFERENCES.pace_text(Sport.RUN, "10k")
 
 
 def test_triathlon_set():

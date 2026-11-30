@@ -6,7 +6,8 @@
  * streaks (et les contrats, qui affichent leurs engagements) sont rafraîchis avec.
  */
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 
 import * as trainingApi from "../api/training";
 import type { PlanPatch, SessionInput, SessionResult, TemplateInput, TrainingBrief } from "../api/types";
@@ -85,10 +86,77 @@ export function useLibrary() {
   return useQuery({ queryKey: trainingKeys.library, queryFn: trainingApi.getLibrary });
 }
 
-export function useSaveTemplate(id: number | null) {
-  return useMutation({ mutationFn: (input: TemplateInput) => trainingApi.saveTemplate(id, input), onSuccess: useInvalidateTraining() });
+export function useSaveTemplate(key: string | null) {
+  return useMutation({ mutationFn: (input: TemplateInput) => trainingApi.saveTemplate(key, input), onSuccess: useInvalidateTraining() });
+}
+
+export function useFlagTemplate(key: string) {
+  return useMutation({
+    mutationFn: (flags: Parameters<typeof trainingApi.flagTemplate>[1]) => trainingApi.flagTemplate(key, flags),
+    onSuccess: useInvalidateTraining(),
+  });
 }
 
 export function useDeleteTemplate() {
-  return useMutation({ mutationFn: (id: number) => trainingApi.deleteTemplate(id), onSuccess: useInvalidateTraining() });
+  return useMutation({ mutationFn: (key: string) => trainingApi.deleteTemplate(key), onSuccess: useInvalidateTraining() });
+}
+
+/**
+ * Durée, difficulté et texte d'une séance en cours d'écriture, calculés par le serveur. La clé
+ * contient la séance entière : chaque frappe serait une requête, d'où `useDebounced`.
+ * `keepPreviousData` garde le dernier aperçu affiché pendant que le suivant arrive.
+ */
+export function useTemplatePreview(input: TemplateInput) {
+  const settled = useDebounced(input, 350);
+  return useQuery({
+    queryKey: trainingKeys.templatePreview(settled),
+    queryFn: () => trainingApi.previewTemplate(settled),
+    placeholderData: keepPreviousData,
+    retry: false,
+    gcTime: 60_000,
+  });
+}
+
+/** La valeur, une fois qu'elle n'a plus bougé depuis `delay` ms (le `watchDebounced` de VueUse). */
+function useDebounced<T>(value: T, delay: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), delay);
+    // Fonction de nettoyage : appelée avant chaque nouvel effet, elle annule l'attente en cours.
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return settled;
+}
+
+/** Lecture d'un texte collé : n'écrit rien, une mutation seulement parce qu'on la demande. */
+export function usePreviewImport() {
+  return useMutation({ mutationFn: trainingApi.previewImport });
+}
+
+export function useImportTemplates() {
+  return useMutation({ mutationFn: trainingApi.importTemplates, onSuccess: useInvalidateTraining() });
+}
+
+export function useSaveBenchmarks() {
+  return useMutation({ mutationFn: trainingApi.saveBenchmarks, onSuccess: useInvalidateTraining() });
+}
+
+export function useSwapOptions(sessionId: number) {
+  return useQuery({ queryKey: trainingKeys.options(sessionId), queryFn: () => trainingApi.getOptions(sessionId) });
+}
+
+export function useSwapSession(sessionId: number) {
+  return useMutation({ mutationFn: (key: string | null) => trainingApi.swapSession(sessionId, key), onSuccess: useInvalidateTraining() });
+}
+
+/** Une séance du plan, prête à entrer dans la banque. `null` : rien à charger. */
+export function useSessionTemplate(sessionId: number | null) {
+  return useQuery({
+    queryKey: trainingKeys.sessionTemplate(sessionId ?? 0),
+    queryFn: () => trainingApi.getSessionTemplate(sessionId ?? 0),
+    enabled: sessionId !== null,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
 }

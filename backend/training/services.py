@@ -22,19 +22,20 @@ from contracts.models import Contract
 from streaks import services as streak_services
 from streaks.models import CheckIn, Level, Period, Streak
 
-from . import builder, library
+from . import bank, builder, importer, library
+from . import blocks as blocks_lib
+from .blocks import Block, BlockError, Entry, Kind, References
 from .checks import Check, Line, WeekLines, check_plan
 from .models import (
     ROLE_SPORT,
     DayMark,
-    Phase,
     Plan,
     RaceKind,
     Result,
     Role,
     Session,
     Sport,
-    Template,
+    Usage,
     Week,
 )
 
@@ -89,7 +90,7 @@ def default_brief() -> dict:
         "race_date": None,
         "race_name": "",
         "goal_time": "",
-        "ref_10k": "",
+        "ref_10k": bank.benchmarks_out()["run_10k"],
         "side_races": [],
         "days": days,
         "rest_day": 0,
@@ -112,6 +113,7 @@ def to_brief(data: dict) -> builder.Brief:
         goal = library.parse_time(data["goal_time"], distance) if distance else None
     except library.TimeError as exc:
         raise TrainingError(str(exc)) from exc
+    marks = bank.benchmarks()
     return builder.Brief(
         start=data["start"],
         days=[
@@ -132,10 +134,9 @@ def to_brief(data: dict) -> builder.Brief:
         emphasis=data["emphasis"],
         strength=data["strength"],
         trail=data["trail"],
-        templates=[
-            builder.CustomTemplate(t.role, t.phases, t.title, t.content, t.duration)
-            for t in Template.objects.all()
-        ],
+        swim_400=marks.swim_400,
+        ftp=marks.ftp,
+        library=bank.entries(),
     )
 
 
@@ -250,6 +251,8 @@ def _from_draft(week: Week, s: builder.DraftSession) -> Session:
         hard=s.hard,
         race_kind=s.race_kind,
         auto=s.auto,
+        template_key=s.template_key,
+        blocks=[b.to_dict() for b in s.blocks],
     )
 
 
@@ -368,6 +371,9 @@ def update_session(session: Session, data: dict) -> Session:
         if not (data["title"] or "").strip():
             raise TrainingError("Une séance a un titre.")
         session.title = data["title"].strip()
+    if any(key in data and data[key] != getattr(session, key) for key in ("content", "duration")):
+        # Texte repris à la main : les blocs ne le décrivent plus.
+        session.blocks = []
     for key in ("content", "duration", "hard", "time"):
         if key in data:
             setattr(session, key, data[key])
@@ -498,18 +504,143 @@ def today_sessions(plan: Plan) -> tuple[list[Session], list[Session]]:
     return mine, late
 
 
-def save_template(template: Template | None, data: dict) -> Template:
-    template = template or Template()
-    if not data["title"].strip():
-        raise TrainingError("Une séance a un titre.")
-    if data["role"] in (Role.RACE, Role.RECOVERY):
-        raise TrainingError("Ce type de séance ne se met pas dans la banque.")
-    if data["role"] == Role.RUN_QUALITY and not data.get("duration"):
-        raise TrainingError("Une séance de qualité a une durée, échauffement compris.")
-    template.role = data["role"]
-    template.phases = [p for p in Phase.values if p in data["phases"]]
-    template.title = data["title"].strip()
-    template.content = data["content"].strip()
-    template.duration = data.get("duration") or None
-    template.save()
-    return template
+# --- Séances de la banque dans le plan ------------------------------------------------
+
+
+def plan_references(plan: Plan) -> References:
+    """Les repères d'un plan : ses réponses d'abord, les repères courants pour le reste."""
+    marks, brief = bank.benchmarks(), plan.brief or {}
+    distance = library.DISTANCES.get(plan.race_kind)
+    goal_text = brief.get("goal_time", "") if distance else ""
+    return References(
+        run_10k=library.parse_time(brief.get("ref_10k", ""), 10) or marks.run_10k,
+        swim_400=marks.swim_400,
+        ftp=marks.ftp,
+        race_kind=plan.race_kind,
+        goal=library.parse_time(goal_text, distance) if distance else None,
+    )
+
+
+def _swappable(session: Session) -> None:
+    _editable(session)
+    if session.sport in (Sport.RACE, Sport.RECOVERY):
+        raise TrainingError("Cette séance ne se remplace pas par une séance de la banque.")
+
+
+def swap_options(session: Session) -> list[tuple[Entry, bool]]:
+    """
+    Les séances de la banque du même sport, avec « tient dans la durée prévue ? ». D'abord
+    celles qui tiennent, puis celles du même type, adaptées à la phase et à la course, favorites,
+    et le moins déjà posées dans le plan.
+    """
+    _swappable(session)
+    plan = session.week.plan
+    refs = plan_references(plan)
+    used: dict[str, int] = {}
+    for key in Session.objects.filter(week__plan=plan).values_list("template_key", flat=True):
+        used[key] = used.get(key, 0) + 1
+    rows = []
+    for rank, entry in enumerate(bank.entries()):
+        if ROLE_SPORT[entry.role] != session.sport or entry.usage == Usage.OFF:
+            continue
+        fits = entry.bounds(refs)[0] <= max(session.duration, 15) + 5
+        order = (
+            not fits,
+            entry.role != session.role,
+            not entry.usable(session.week.phase, plan.race_kind),
+            used.get(entry.key, 0),
+            not entry.favorite,
+            rank,
+        )
+        rows.append((order, entry, fits))
+    return [(entry, fits) for _, entry, fits in sorted(rows, key=lambda r: r[0])]
+
+
+@transaction.atomic
+def swap_session(session: Session, key: str | None) -> Session:
+    """
+    Remplace le contenu d'une séance par une copie d'une séance de la banque, ajustée à la
+    durée prévue. Sans clé, l'app propose : la première qui convient et qui n'est pas celle-là.
+    """
+    if key:
+        _swappable(session)
+        entry = bank.find(key)
+        if ROLE_SPORT[entry.role] != session.sport:
+            raise TrainingError("Cette séance est d'un autre sport.")
+    else:
+        entry = _next_option(session)
+    refs = plan_references(session.week.plan)
+    chosen = blocks_lib.fit(entry.blocks, entry.role, session.duration, refs)
+    session.role = entry.role
+    session.title = entry.title[:120]
+    session.blocks = [b.to_dict() for b in chosen]
+    session.content = "\n".join(blocks_lib.lines(chosen, entry.role, refs))
+    session.duration = blocks_lib.total_minutes(chosen, entry.role, 0, refs)
+    session.hard = entry.role == Role.RUN_LONG or entry.is_hard
+    session.template_key = entry.key
+    session.auto = False
+    session.save()
+    return session
+
+
+def _next_option(session: Session) -> Entry:
+    """
+    La suivante dans la liste des séances équivalentes : même type, adaptée à la phase, et pas
+    plus dure que celle qu'elle remplace. La liste est parcourue en boucle, dans l'ordre de la
+    banque, pour que recliquer finisse par les montrer toutes.
+    """
+    _swappable(session)
+    plan, refs = session.week.plan, plan_references(session.week.plan)
+    options = [
+        e
+        for e in bank.entries()
+        if e.role == session.role
+        and e.usable(session.week.phase, plan.race_kind)
+        and e.bounds(refs)[0] <= max(session.duration, 15) + 5
+        and (session.hard or not e.is_hard)
+    ]
+    keys = [e.key for e in options]
+    start = keys.index(session.template_key) + 1 if session.template_key in keys else 0
+    others = [e for e in options[start:] + options[:start] if e.key != session.template_key]
+    if not others:
+        raise TrainingError(
+            "Aucune autre séance équivalente dans la banque : choisis-en une à la main."
+        )
+    return others[0]
+
+
+def as_template(session: Session) -> dict:
+    """Une séance du plan, prête à entrer dans la banque : ses blocs, sinon son texte lu."""
+    if session.sport in (Sport.RACE, Sport.RECOVERY):
+        raise TrainingError("Cette séance ne se met pas dans la banque.")
+    items = [Block.of(b) for b in session.blocks]
+    if not items:
+        items = _blocks_of_text(session)
+    hard = None
+    role_hard = session.role in (Role.RUN_LONG, Role.RUN_QUALITY, Role.BIKE_QUALITY)
+    if session.hard != (blocks_lib.intensity(items, session.role) == "hard") and not role_hard:
+        hard = session.hard
+    return {
+        "title": session.title,
+        "role": session.role,
+        "blocks": [b.to_dict() for b in items],
+        "phases": [],
+        "races": [],
+        "gear": [],
+        "usage": Usage.AUTO,
+        "favorite": False,
+        "hard": hard,
+    }
+
+
+def _blocks_of_text(session: Session) -> list[Block]:
+    """Le texte relu en blocs s'il est entièrement compris, sinon gardé tel quel."""
+    whole = [Block(Kind.TEXT, value=session.duration, note=session.content or session.title)]
+    draft = importer.read_session(session.content, session.sport) if session.content else None
+    if draft is None or draft.unread or not draft.blocks:
+        return whole
+    try:
+        blocks_lib.check(draft.blocks, session.role)
+    except BlockError:
+        return whole
+    return draft.blocks

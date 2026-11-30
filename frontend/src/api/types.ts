@@ -363,6 +363,7 @@ export type SessionRole =
   | "run_quality"
   | "run_easy"
   | "bike_long"
+  | "bike_quality"
   | "bike_easy"
   | "swim"
   | "strength"
@@ -509,20 +510,97 @@ export interface TrainingToday {
 export type PlanPatch = Partial<{ title: string; goal: string; streak_id: number | null; contract_id: number | null; archived: boolean }>;
 export type SessionInput = Pick<SessionCore, "date" | "role" | "title" | "content" | "duration" | "hard" | "time">;
 
-export interface TemplateInput {
-  role: SessionRole;
-  phases: Phase[];
-  title: string;
-  content: string;
-  duration: number | null;
+/* --- Banque de séances --- */
+
+export type BankSport = CoreSport | "strength";
+export type BlockKind = "effort" | "repeat" | "exercise" | "text";
+export type BlockUnit = "s" | "min" | "m" | "km" | "reps";
+export type RestUnit = "s" | "min" | "m";
+export type TemplateUsage = "auto" | "manual" | "off";
+
+/**
+ * Un bloc de séance, à plat : selon `kind`, seuls certains champs comptent.
+ * `value_max` et `reps_max` ouvrent une fourchette (`null` : valeur fixe).
+ */
+export interface Block {
+  kind: BlockKind;
+  /** Vide : le sport de la séance. Renseigné : l'autre sport d'un enchaînement. */
+  sport: CoreSport | "";
+  zone: string;
+  value: number;
+  value_max: number | null;
+  unit: BlockUnit;
+  /** Répétitions ; pour un exercice, nombre de séries. */
+  reps: number;
+  reps_max: number | null;
+  sets: number;
+  rest: number;
+  rest_unit: RestUnit;
+  /** Récupération entre les séries, en minutes. */
+  set_rest: number;
+  name: string;
+  note: string;
 }
 
+export interface TemplateInput {
+  role: SessionRole;
+  title: string;
+  blocks: Block[];
+  phases: Phase[];
+  races: RaceKind[];
+  gear: string[];
+  usage: TemplateUsage;
+  favorite: boolean;
+  /** `null` : difficulté déduite des blocs. */
+  hard: boolean | null;
+}
+
+/** Une séance de la banque, avec ce que le serveur déduit de ses blocs. */
 export interface SessionTemplate extends TemplateInput {
-  /** `null` pour les séances d'origine, qui ne se modifient pas. */
-  id: number | null;
+  key: string;
+  origin: boolean;
+  edited: boolean;
+  sport: BankSport;
+  is_hard: boolean;
+  intensity: "easy" | "moderate" | "hard";
+  min_duration: number;
+  max_duration: number;
+  min_meters: number | null;
+  max_meters: number | null;
+  lines: string[];
+}
+
+export interface Zone {
+  key: string;
+  label: string;
+  feel: string;
+}
+
+export interface Benchmarks {
+  run_10k: string;
+  swim_400: string;
+  ftp: number | null;
 }
 
 export interface TrainingLibrary {
-  mine: SessionTemplate[];
-  builtin: SessionTemplate[];
+  templates: SessionTemplate[];
+  gaps: string[];
+  zones: Record<BankSport, Zone[]>;
+  gear: Record<string, string>;
+  benchmarks: Benchmarks;
+}
+
+/** Une séance lue dans un texte collé. `preview` est `null` quand `error` dit pourquoi. */
+export interface ImportDraft {
+  input: TemplateInput;
+  source: string;
+  unread: string[];
+  guessed: string[];
+  preview: SessionTemplate | null;
+  error: string;
+}
+
+export interface SwapOption {
+  fits: boolean;
+  template: SessionTemplate;
 }

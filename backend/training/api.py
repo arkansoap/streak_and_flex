@@ -11,13 +11,17 @@ from ninja import Query, Router, Status
 
 from streaks.schemas import Detail
 
-from . import library, services
+from . import bank, services
+from .blocks import Entry
 from .checks import check_plan, missing, sport_counts, training_minutes
-from .models import Plan, Result, Session, Template, Week
+from .models import Plan, Result, Session, Week
 from .schemas import (
+    BenchmarksIn,
     BriefIn,
     BriefOut,
     CurrentOut,
+    ImportDraftOut,
+    ImportIn,
     LibraryOut,
     PlanDetailOut,
     PlanOut,
@@ -27,8 +31,12 @@ from .schemas import (
     SessionIn,
     SessionOut,
     SessionPatch,
+    SwapIn,
+    SwapOptionOut,
+    TemplateFlags,
     TemplateIn,
     TemplateOut,
+    TemplatesIn,
     TodayOut,
 )
 
@@ -224,33 +232,123 @@ def delete_session(request: HttpRequest, session_id: int):
     return Status(204, None)
 
 
+@router.get(
+    "/sessions/{session_id}/options",
+    response={200: list[SwapOptionOut], 400: Detail, 404: Detail},
+    summary="Séances de la banque qui peuvent la remplacer",
+)
+def session_options(request: HttpRequest, session_id: int):
+    session = _get_session(session_id)
+    refs = services.plan_references(session.week.plan)
+    return [
+        {"fits": fits, "template": bank.describe(entry, refs)}
+        for entry, fits in services.swap_options(session)
+    ]
+
+
+@router.post(
+    "/sessions/{session_id}/swap",
+    response={200: SessionOut, 400: Detail, 404: Detail},
+    summary="Remplace la séance par une de la banque, ou par une autre proposition",
+)
+def swap_session(request: HttpRequest, session_id: int, payload: SwapIn):
+    session = services.swap_session(_get_session(session_id), payload.key)
+    return session_out(session, services.today())
+
+
+@router.get(
+    "/sessions/{session_id}/template",
+    response={200: TemplateIn, 400: Detail, 404: Detail},
+    summary="La séance, prête à entrer dans la banque",
+)
+def session_template(request: HttpRequest, session_id: int):
+    return services.as_template(_get_session(session_id))
+
+
+def template_out(entry: Entry) -> dict:
+    return bank.describe(entry, bank.references())
+
+
 @router.get("/templates", response=LibraryOut, summary="Banque de séances")
 def list_templates(request: HttpRequest):
-    builtin = [{"id": None, **row} for row in library.builtin_summary()]
-    return {"mine": Template.objects.all(), "builtin": builtin}
+    entries, refs = bank.entries(), bank.references()
+    return {
+        "templates": [bank.describe(e, refs) for e in entries],
+        "gaps": bank.gaps(entries),
+        "zones": bank.zones_out(),
+        "gear": bank.GEAR,
+        "benchmarks": bank.benchmarks_out(),
+    }
+
+
+@router.put(
+    "/benchmarks",
+    response={200: BenchmarksIn, 400: Detail},
+    summary="Repères d'allure : 10 km, 400 m nage libre, FTP",
+)
+def save_benchmarks(request: HttpRequest, payload: BenchmarksIn):
+    bank.save_benchmarks(payload.dict())
+    return bank.benchmarks_out()
 
 
 @router.post(
     "/templates", response={201: TemplateOut, 400: Detail}, summary="Ajoute une séance à la banque"
 )
 def create_template(request: HttpRequest, payload: TemplateIn):
-    return Status(201, services.save_template(None, payload.dict()))
+    return Status(201, template_out(bank.create(payload.dict())))
+
+
+@router.post(
+    "/templates/preview",
+    response={200: TemplateOut, 400: Detail},
+    summary="Durée, difficulté et texte d'une séance en cours d'écriture ; n'écrit rien",
+)
+def preview_template(request: HttpRequest, payload: TemplateIn):
+    return template_out(bank.build_entry(payload.dict()))
+
+
+@router.post(
+    "/templates/import/preview",
+    response={200: list[ImportDraftOut], 400: Detail},
+    summary="Ce que l'app comprend d'un texte collé ; n'écrit rien",
+)
+def preview_import(request: HttpRequest, payload: ImportIn):
+    return bank.read_text(payload.text, payload.sport, payload.per_line, bank.references())
+
+
+@router.post(
+    "/templates/import",
+    response={201: list[TemplateOut], 400: Detail},
+    summary="Ajoute plusieurs séances, toutes ou aucune",
+)
+def import_templates(request: HttpRequest, payload: TemplatesIn):
+    created = bank.create_many([t.dict() for t in payload.templates])
+    return Status(201, [template_out(e) for e in created])
 
 
 @router.put(
-    "/templates/{template_id}",
+    "/templates/{key}",
     response={200: TemplateOut, 400: Detail, 404: Detail},
-    summary="Modifie une séance de la banque",
+    summary="Modifie une séance de la banque, d'origine comprise",
 )
-def update_template(request: HttpRequest, template_id: int, payload: TemplateIn):
-    return services.save_template(get_object_or_404(Template, pk=template_id), payload.dict())
+def update_template(request: HttpRequest, key: str, payload: TemplateIn):
+    return template_out(bank.update(key, payload.dict()))
+
+
+@router.patch(
+    "/templates/{key}",
+    response={200: TemplateOut, 404: Detail},
+    summary="Usage et favori, sans toucher au contenu",
+)
+def flag_template(request: HttpRequest, key: str, payload: TemplateFlags):
+    return template_out(bank.set_flags(key, payload.usage, payload.favorite))
 
 
 @router.delete(
-    "/templates/{template_id}",
+    "/templates/{key}",
     response={204: None, 404: Detail},
-    summary="Retire une séance de la banque",
+    summary="Supprime une séance à soi, rétablit une séance d'origine",
 )
-def delete_template(request: HttpRequest, template_id: int):
-    get_object_or_404(Template, pk=template_id).delete()
+def delete_template(request: HttpRequest, key: str):
+    bank.remove(key)
     return Status(204, None)

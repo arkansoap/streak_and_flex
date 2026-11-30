@@ -2,10 +2,15 @@
 
 import { api } from "./client";
 import type {
+  BankSport,
+  Benchmarks,
+  ImportDraft,
   PlanPatch,
   PlanPreview,
   SessionInput,
   SessionResult,
+  SessionTemplate,
+  SwapOption,
   TemplateInput,
   TrainingBrief,
   TrainingLibrary,
@@ -35,7 +40,21 @@ export const setResult = (id: number, result: SessionResult, note?: string) =>
   api<TrainingSession>(`/training/sessions/${id}/result`, { method: "POST", json: { result, note } });
 export const deleteSession = (id: number) => api<void>(`/training/sessions/${id}`, { method: "DELETE" });
 
+export const getOptions = (id: number) => api<SwapOption[]>(`/training/sessions/${id}/options`);
+/** Sans clé, le serveur propose une autre séance équivalente. */
+export const swapSession = (id: number, key: string | null) =>
+  api<TrainingSession>(`/training/sessions/${id}/swap`, { method: "POST", json: { key } });
+export const getSessionTemplate = (id: number) => api<TemplateInput>(`/training/sessions/${id}/template`);
+
 export const getLibrary = () => api<TrainingLibrary>("/training/templates");
-export const saveTemplate = (id: number | null, input: TemplateInput) =>
-  api<TemplateInput>(id ? `/training/templates/${id}` : "/training/templates", { method: id ? "PUT" : "POST", json: input });
-export const deleteTemplate = (id: number) => api<void>(`/training/templates/${id}`, { method: "DELETE" });
+export const saveTemplate = (key: string | null, input: TemplateInput) =>
+  api<SessionTemplate>(key ? `/training/templates/${key}` : "/training/templates", { method: key ? "PUT" : "POST", json: input });
+export const flagTemplate = (key: string, flags: Partial<Pick<SessionTemplate, "usage" | "favorite">>) =>
+  api<SessionTemplate>(`/training/templates/${key}`, { method: "PATCH", json: flags });
+export const deleteTemplate = (key: string) => api<void>(`/training/templates/${key}`, { method: "DELETE" });
+export const previewTemplate = (input: TemplateInput) => api<SessionTemplate>("/training/templates/preview", { method: "POST", json: input });
+export const previewImport = (input: { text: string; sport: BankSport | ""; per_line: boolean }) =>
+  api<ImportDraft[]>("/training/templates/import/preview", { method: "POST", json: input });
+export const importTemplates = (templates: TemplateInput[]) =>
+  api<SessionTemplate[]>("/training/templates/import", { method: "POST", json: { templates } });
+export const saveBenchmarks = (input: Benchmarks) => api<Benchmarks>("/training/benchmarks", { method: "PUT", json: input });

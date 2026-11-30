@@ -15,16 +15,19 @@ Les contraintes sont revérifiées sur le résultat par `checks.py`, qui ne part
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, time, timedelta
 
-from . import library
-from .library import Paces, floor5
+from . import blocks as blocks_lib
+from . import catalog, library
+from .blocks import Block, Entry, References
+from .library import floor5
 from .models import ROLE_SPORT, TRIATHLONS, Phase, RaceKind, Role, Sport
 
 MIN_WEEKS, MAX_WEEKS = 4, 52
 MAX_RAMP = 1.10
+REPEAT_WEEKS = 3
+MAX_HARD_DAYS = 3
 GROWTH, MAX_GROWTH, LIGHT_FACTOR = 1.06, 1.6, 0.7
 TAPER_FACTORS = {1: [], 2: [0.7], 3: [0.8, 0.6]}
 TAPER_WEEKS = {
@@ -50,6 +53,7 @@ MIN_MINUTES = {
     Role.RUN_QUALITY: 40,
     Role.RUN_EASY: 30,
     Role.BIKE_LONG: 60,
+    Role.BIKE_QUALITY: 40,
     Role.BIKE_EASY: 30,
     Role.SWIM: 30,
     Role.STRENGTH: 20,
@@ -59,6 +63,7 @@ DAY_NAMES = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "diman
 PREFERENCES = {
     Role.RUN_QUALITY: [TUE, THU, WED, FRI, MON, SAT, SUN],
     Role.RUN_EASY: [THU, WED, FRI, TUE, MON, SAT, SUN],
+    Role.BIKE_QUALITY: [THU, WED, FRI, TUE, MON, SAT, SUN],
     Role.BIKE_EASY: [WED, THU, FRI, TUE, MON, SAT, SUN],
     Role.SWIM: [WED, FRI, MON, THU, TUE, SAT, SUN],
     Role.STRENGTH: [FRI, THU, MON, TUE, WED, SAT, SUN],
@@ -101,15 +106,6 @@ class SideRace:
 
 
 @dataclass
-class CustomTemplate:
-    role: str
-    phases: list[str]
-    title: str
-    content: str
-    duration: int | None
-
-
-@dataclass
 class Brief:
     start: date
     days: list[Day]
@@ -125,7 +121,13 @@ class Brief:
     emphasis: str = ""
     strength: int = 0
     trail: bool = False
-    templates: list[CustomTemplate] = field(default_factory=list)
+    swim_400: float | None = None
+    ftp: int | None = None
+    library: list[Entry] = field(default_factory=lambda: list(catalog.ENTRIES))
+
+    @property
+    def refs(self) -> References:
+        return References(self.ref_10k, self.swim_400, self.ftp, self.race_kind, self.goal)
 
 
 @dataclass
@@ -141,16 +143,30 @@ class DraftSession:
     fixed: bool = False
     auto: bool = False
     sport: str = ""
-    # Titre et contenu pour une durée donnée : rappelé si l'écrêtage raccourcit la séance.
-    render: Callable[[int], tuple[str, str]] | None = field(default=None, repr=False)
-
-    def shorten(self, minutes: int) -> None:
-        self.duration -= minutes
-        if self.render:
-            self.title, self.content = self.render(self.duration)
+    template_key: str = ""
+    blocks: list[Block] = field(default_factory=list)
+    # La séance de banque dont elle vient : l'écrêtage s'en sert pour la raccourcir.
+    entry: Entry | None = field(default=None, repr=False)
 
     def __post_init__(self):
         self.sport = self.sport or ROLE_SPORT[self.role]
+
+    def apply(self, entry: Entry, minutes: int, refs: References) -> None:
+        """Prend la version de `entry` qui tient dans `minutes`."""
+        self.entry = entry
+        self.template_key = entry.key
+        self.title = entry.title
+        self.blocks = blocks_lib.fit(entry.blocks, entry.role, minutes, refs)
+        self.duration = blocks_lib.total_minutes(self.blocks, entry.role, 0, refs)
+        self.content = "\n".join(blocks_lib.lines(self.blocks, entry.role, refs))
+
+    def shorten(self, entry: Entry, refs: References) -> bool:
+        """Raccourcit d'au moins cinq minutes, si la séance a de quoi."""
+        target = self.duration - 5
+        if entry.bounds(refs)[0] > target:
+            return False
+        self.apply(entry, target, refs)
+        return True
 
 
 @dataclass
@@ -195,18 +211,35 @@ def monday_of(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
 
+@dataclass
+class History:
+    """Ce que le plan a déjà posé, pour varier : dernière semaine et nombre de fois par séance."""
+
+    last: dict[str, int] = field(default_factory=dict)
+    uses: Counter = field(default_factory=Counter)
+
+    def note(self, key: str, week: int) -> None:
+        if key:
+            self.last[key] = week
+            self.uses[key] += 1
+
+    def recent(self, key: str, week: int) -> bool:
+        return key in self.last and week - self.last[key] < REPEAT_WEEKS
+
+
 def build(brief: Brief) -> list[DraftWeek]:
     """Le plan complet. Lève `BuilderError` si une contrainte ne peut pas être tenue."""
     _validate(brief)
     weeks = _skeleton(brief)
     factors = _factors(weeks)
     standard = _layout(brief, {}, frozenset())
-    paces = library.build_paces(brief.ref_10k, brief.race_kind, brief.goal)
+    sharper = _bike_layout(brief, len(standard))
+    history = History()
 
     hard_sunday = False
     for week, factor in zip(weeks, factors, strict=True):
         if week.phase == Phase.RACE:
-            week.sessions = _race_week(brief, week, paces)
+            week.sessions = _race_week(brief, week)
         elif week.phase == Phase.RECOVER:
             week.sessions = []
         else:
@@ -217,14 +250,32 @@ def build(brief: Brief) -> list[DraftWeek]:
             }
             calm = _calm_days(brief, week, races, hard_sunday)
             layout = standard
-            if races or any(p.item.hard and p.day in calm for p in standard):
+            if sharper and week.phase in (Phase.DEVELOP, Phase.SPECIFIC) and not week.light:
+                layout = sharper
+            if any(p.item.hard and p.day in calm for p in layout):
+                layout = standard
+            if races or any(p.item.hard and p.day in calm for p in layout):
                 layout = _layout(brief, races, calm)
-            week.sessions = _fill(brief, week, layout, races, factor, paces)
+            week.sessions = _fill(brief, week, layout, races, calm, factor, history)
         _add_recovery(week)
         week.sessions.sort(key=lambda s: (s.date, s.time or time(23, 59)))
         hard_sunday = any(s.hard and s.date.weekday() == SUN for s in week.sessions)
-    _cap_ramp(weeks)
+    _cap_ramp(weeks, brief.refs)
     return weeks
+
+
+def _bike_layout(brief: Brief, size: int) -> list[Placed] | None:
+    """
+    Disposition où le petit vélo devient une séance de qualité : pour un triathlon ou un sport
+    renforcé, et seulement si elle ne coûte aucune autre séance.
+    """
+    if brief.race_kind not in TRIATHLONS and brief.emphasis != Sport.BIKE:
+        return None
+    try:
+        layout = _layout(brief, {}, frozenset(), bike_quality=True)
+    except BuilderError:
+        return None
+    return layout if len(layout) == size else None
 
 
 def _calm_days(
@@ -365,7 +416,9 @@ def _hard_on(layout: list[Placed], day: int) -> bool:
     return any(p.day == day and p.item.hard for p in layout)
 
 
-def _items(brief: Brief, races: dict[int, SideRace], relaxed: bool) -> list[Item]:
+def _items(
+    brief: Brief, races: dict[int, SideRace], relaxed: bool, bike_quality: bool
+) -> list[Item]:
     """
     Ce qu'il faut caser, du plus contraint au plus souple, créneaux fixes et courses déduits.
 
@@ -382,6 +435,10 @@ def _items(brief: Brief, races: dict[int, SideRace], relaxed: bool) -> list[Item
         Item(Role.SWIM),
         Item(Role.BIKE_EASY),
     ]
+    if bike_quality:
+        # Juste après la qualité à pied : plus c'est contraint, plus on le place tôt.
+        items.insert(3, Item(Role.BIKE_QUALITY, hard=True))
+        items.remove(Item(Role.BIKE_EASY))
     extra = {Sport.SWIM: Role.SWIM, Sport.BIKE: Role.BIKE_EASY, Sport.RUN: Role.RUN_EASY}
     if brief.emphasis:
         items.append(Item(extra[brief.emphasis], optional=True))
@@ -408,7 +465,7 @@ def _items(brief: Brief, races: dict[int, SideRace], relaxed: bool) -> list[Item
             elif slot.sport == Sport.RUN:
                 remove(Role.RUN_EASY)
             elif slot.sport == Sport.BIKE:
-                remove(Role.BIKE_EASY)
+                remove(Role.BIKE_EASY, Role.BIKE_QUALITY)
             elif slot.sport == Sport.SWIM:
                 remove(Role.SWIM)
             elif slot.sport == Sport.STRENGTH:
@@ -427,7 +484,12 @@ def _fixed_item(slot: FixedSlot, calm: bool) -> Item:
     return Item(roles[slot.sport], hard=slot.hard and not calm)
 
 
-def _layout(brief: Brief, races: dict[int, SideRace], calm: frozenset[int]) -> list[Placed]:
+def _layout(
+    brief: Brief,
+    races: dict[int, SideRace],
+    calm: frozenset[int],
+    bike_quality: bool = False,
+) -> list[Placed]:
     """
     Répartit les séances sur les jours. Essaie d'abord tout, puis renonce aux options
     (renfo, séance en plus), puis, les semaines de course secondaire, à la séance de qualité.
@@ -440,7 +502,7 @@ def _layout(brief: Brief, races: dict[int, SideRace], calm: frozenset[int]) -> l
         for slot in day.fixed
     ]
     for relaxed in (False, True) if races or calm else (False,):
-        items = _items(brief, races, relaxed)
+        items = _items(brief, races, relaxed, bike_quality)
         while True:
             for rest_day in _rest_days(brief, races):
                 placed = _search(brief, items, list(fixed), {*races, rest_day}, calm)
@@ -514,19 +576,6 @@ def _fits(brief, item, day, placed, closed, calm) -> bool:
     return day not in calm and not any(p.item.hard and p.day in neighbours for p in placed)
 
 
-def _pick(brief: Brief, week: DraftWeek, role: str, index: int, cap: int) -> CustomTemplate | None:
-    """Une séance de la banque personnelle, une fois sur deux, si elle tient dans le créneau."""
-    options = [
-        t
-        for t in brief.templates
-        if t.role == role
-        and (not t.phases or week.phase in t.phases)
-        and (t.duration is None or t.duration <= cap)
-    ]
-    turn = week.number + index
-    return options[turn // 2 % len(options)] if options and turn % 2 == 0 else None
-
-
 def _targets(brief: Brief, layout: list[Placed], factor: float) -> dict[int, int]:
     """Durée visée de chaque séance placée, d'après le volume de son sport."""
     run, bike, swim = (
@@ -543,6 +592,7 @@ def _targets(brief: Brief, layout: list[Placed], factor: float) -> dict[int, int
         Role.RUN_QUALITY: run * 0.3,
         Role.RUN_EASY: run * 0.28 / max(1, counts[Role.RUN_EASY]),
         Role.BIKE_LONG: bike * 0.65,
+        Role.BIKE_QUALITY: bike * 0.35,
         Role.BIKE_EASY: bike * 0.35 / max(1, counts[Role.BIKE_EASY]),
         Role.SWIM: min(swim / max(1, counts[Role.SWIM]), 90),
         Role.STRENGTH: 30,
@@ -555,7 +605,7 @@ def _targets(brief: Brief, layout: list[Placed], factor: float) -> dict[int, int
     }
 
 
-def _fill(brief, week, layout, races, factor, paces) -> list[DraftSession]:
+def _fill(brief, week, layout, races, calm, factor, history) -> list[DraftSession]:
     """
     Donne à chaque séance placée sa durée et son contenu. Jour par jour, dans l'ordre de
     placement : chaque séance peut prendre ce qui reste de la journée, moins le minimum de
@@ -563,22 +613,28 @@ def _fill(brief, week, layout, races, factor, paces) -> list[DraftSession]:
     """
     targets = _targets(brief, layout, factor)
     sessions: list[DraftSession] = []
-    seen: Counter = Counter()
+    hard_days = {p.day for p in layout if p.item.hard} | set(races)
+    themes: set[tuple[str, str]] = set()
     for offset in range(7):
         here = [i for i, p in enumerate(layout) if p.day == offset]
         left = brief.days[offset].minutes
         day = week.monday + timedelta(days=offset)
         for rank, i in enumerate(here):
             placed, role = layout[i], layout[i].item.role
-            index = seen[role]
-            seen[role] += 1
             if placed.fixed:
                 session = _fixed_session(placed, day)
             else:
                 cap = left - sum(_floor_of(layout[j]) for j in here[rank + 1 :])
                 minutes = floor5(min(targets[i], cap))
-                session = _session(brief, week, role, day, index, minutes, cap, paces)
-                session.hard = placed.item.hard
+                hard_ok = placed.item.hard or _can_be_hard(offset, hard_days, calm, week)
+                entry = _choose(brief, week, role, minutes, cap, hard_ok, history, themes)
+                session = DraftSession(day, role, entry.title)
+                session.apply(entry, minutes, brief.refs)
+                session.hard = placed.item.hard or entry.is_hard
+                if session.hard:
+                    hard_days.add(offset)
+                themes.add((role, blocks_lib.focus(entry.blocks, role)))
+                history.note(entry.key, week.number)
             left -= session.duration
             sessions.append(session)
     for offset, race in races.items():
@@ -593,6 +649,66 @@ def _fill(brief, week, layout, races, factor, paces) -> list[DraftSession]:
             )
         )
     return sessions
+
+
+def _can_be_hard(day: int, hard_days: set[int], calm: frozenset[int], week: DraftWeek) -> bool:
+    """
+    Une séance posée sur un créneau facile peut-elle être dure (une séance de la banque qui
+    l'est) ? Seulement un jour que rien de dur ne touche, et dans une semaine ordinaire.
+    """
+    near = {(day - 1) % 7, day, (day + 1) % 7}
+    return (
+        not week.light
+        and day not in calm
+        and not near & hard_days
+        and len(hard_days) < MAX_HARD_DAYS
+    )
+
+
+def _choose(brief, week, role, minutes, cap, hard_ok, history, themes) -> Entry:
+    """
+    La séance de banque du jour : parmi celles qui tiennent dans le créneau, d'abord une qu'on
+    n'a pas faite récemment, sur un autre thème que le reste de la semaine, assez longue pour
+    la durée visée, et la moins utilisée (un favori compte à moitié).
+    """
+    refs = brief.refs
+    limit = min(cap, max(minutes * 1.25, MIN_MINUTES[role] + 10))
+    if role in (Role.RUN_QUALITY, Role.BIKE_QUALITY):
+        limit = min(cap, max(minutes * 1.25, 55))
+        if week.light:
+            limit = min(limit, 55)
+    # Si rien ne tient dans la phase (semaine allégée, petit créneau), on regarde les autres.
+    options = []
+    for phases in ([week.phase], [Phase.BASE, Phase.DEVELOP]):
+        for rank, entry in enumerate(brief.library):
+            if entry.role != role or not any(entry.usable(p, brief.race_kind) for p in phases):
+                continue
+            low, high = entry.bounds(refs)
+            if low > limit or high < MIN_MINUTES[role]:
+                continue
+            if entry.is_hard and not hard_ok and role != Role.RUN_LONG:
+                continue
+            options.append((entry, high, rank))
+        if options:
+            break
+    if week.light and role in (Role.RUN_LONG, Role.BIKE_LONG):
+        calm = [o for o in options if blocks_lib.intensity(o[0].blocks, role) == "easy"]
+        options = calm or options
+    if not options:
+        return catalog.FALLBACKS[role]
+
+    def order(option):
+        entry, high, rank = option
+        return (
+            history.recent(entry.key, week.number),
+            (role, blocks_lib.focus(entry.blocks, role)) in themes,
+            high < minutes * 0.6,
+            history.uses[entry.key] / (2 if entry.favorite else 1),
+            not entry.favorite,
+            rank,
+        )
+
+    return min(options, key=order)[0]
 
 
 def _floor_of(placed: Placed) -> int:
@@ -619,101 +735,20 @@ def _fixed_session(placed: Placed, day: date) -> DraftSession:
     )
 
 
-def _session(
-    brief: Brief,
-    week: DraftWeek,
-    role: str,
-    day: date,
-    index: int,
-    minutes: int,
-    cap: int,
-    paces: Paces,
-) -> DraftSession:
-    custom = _pick(brief, week, role, index, cap)
-    if custom:
-        duration = custom.duration or minutes
-        return DraftSession(day, role, custom.title, custom.content, duration)
-    if role == Role.RUN_QUALITY:
-        return _quality(brief, week, day, minutes, cap, paces)
-    if role == Role.RUN_LONG:
-
-        def long_run(m):
-            return library.long_run(week.phase, week.light, week.number, m, paces, brief.trail)
-
-        return DraftSession(day, role, *long_run(minutes), minutes, render=long_run)
-    if role == Role.RUN_EASY:
-        name = "Footing + 6 lignes droites" if (week.number + index) % 2 else "Footing"
-
-        def easy_run(m):
-            return name, f"{m}' {paces.easy}."
-
-        return DraftSession(day, role, *easy_run(minutes), minutes, render=easy_run)
-    if role == Role.BIKE_LONG:
-
-        def long_bike(m):
-            return library.bike_long(week.phase, week.light, week.number, m)
-
-        return DraftSession(day, role, *long_bike(minutes), minutes, render=long_bike)
-    if role == Role.BIKE_EASY:
-
-        def easy_bike(m):
-            return "Vélo souple", f"{m}' souples, cadence autour de 90."
-
-        return DraftSession(day, role, *easy_bike(minutes), minutes, render=easy_bike)
-    sets = library.SWIM_SETS if role == Role.SWIM else library.STRENGTH_SETS
-    title, content = sets[(week.number + index) % len(sets)]
-    return DraftSession(day, role, title, content, minutes)
-
-
-def _quality(brief, week, day, minutes, cap, paces) -> DraftSession:
-    """
-    La séance de répétitions du jour : on tourne dans la liste de la phase en gardant
-    celles qui tiennent dans le créneau, et en préférant celles proches de la durée visée.
-    """
-    options = library.quality_options(week.phase, brief.race_kind)
-    limit = min(cap, max(minutes * 1.25, 55))
-    if week.light:
-        limit = min(limit, 55)
-    fitting = [o for o in options if o.total(paces) <= limit]
-    if not fitting:
-        fitting = [o for o in (library.SHORTEST,) if o.total(paces) <= cap]
-    if not fitting:
-        return DraftSession(
-            day,
-            Role.RUN_QUALITY,
-            "Fartlek court",
-            f"{MIN_MINUTES[Role.RUN_QUALITY]}' dont 6 × 1' vives, 1' souple entre chaque.",
-            MIN_MINUTES[Role.RUN_QUALITY],
-        )
-    chosen = fitting[week.number % len(fitting)]
-    return DraftSession(
-        day, Role.RUN_QUALITY, chosen.title(), chosen.content(paces), chosen.total(paces)
-    )
-
-
-def _race_week(brief: Brief, week: DraftWeek, paces: Paces) -> list[DraftSession]:
+def _race_week(brief: Brief, week: DraftWeek) -> list[DraftSession]:
     """
     Semaine de la course principale : trois rappels courts et rien d'autre. Ni natation ni
     renfo imposés avant une course à pied (bilan du 10 km d'octobre 2024).
     """
     assert brief.race_date is not None
     triathlon = brief.race_kind in TRIATHLONS
-    plan = [
-        (5, Role.SWIM, "Natation souple", "30' faciles, quelques accélérations.", 30)
-        if triathlon
-        else (5, Role.RUN_EASY, "Footing", f"40' {paces.easy}.", 40),
-        (4, Role.BIKE_EASY, "Vélo souple", "45' souples, 3 × 1' vives.", 45) if triathlon else None,
-        (3, Role.RUN_EASY, "Rappel d'allure", f"30' dont 3 × 1' {paces.text('race')}.", 30),
-        (1, Role.RUN_EASY, "Déblocage", "20' très souples et 4 lignes droites.", 20),
-    ]
     sessions = []
-    for entry in plan:
-        if entry is None:
-            continue
-        before, role, title, content, minutes = entry
+    for before, entry in catalog.RACE_WEEK_TRI if triathlon else catalog.RACE_WEEK_RUN:
         day = brief.race_date - timedelta(days=before)
         if day >= week.monday:
-            sessions.append(DraftSession(day, role, title, content, minutes))
+            session = DraftSession(day, entry.role, entry.title)
+            session.apply(entry, entry.bounds(brief.refs)[0], brief.refs)
+            sessions.append(session)
     sessions.append(
         DraftSession(
             brief.race_date,
@@ -747,28 +782,36 @@ def _add_recovery(week: DraftWeek) -> None:
             week.sessions.append(recovery_session(day))
 
 
-def _cap_ramp(weeks: list[DraftWeek]) -> None:
+SOFT_ROLES = {Role.RUN_LONG, Role.RUN_EASY, Role.BIKE_LONG, Role.BIKE_EASY, Role.SWIM}
+
+
+def _cap_ramp(weeks: list[DraftWeek], refs: References) -> None:
     """
     Écrête la charge : une semaine ne dépasse jamais de plus de 10 % la plus grosse semaine
-    déjà faite. Les arrondis et le choix des séances de qualité peuvent y conduire ; on
-    raccourcit alors les séances longues, par pas de cinq minutes, sans toucher aux créneaux
-    fixes ni aux répétitions. Une semaine de course ne sert pas de référence : l'effort de la
-    course n'est pas dans ses minutes.
+    déjà faite. Les arrondis et le choix des séances peuvent y conduire ; on raccourcit alors,
+    dans cet ordre, les séances d'endurance, les séances de qualité, puis on remplace par une
+    séance de base celles qui ne peuvent pas raccourcir. Les créneaux fixes ne bougent pas. Une
+    semaine de course ne sert pas de référence : l'effort de la course n'est pas dans ses
+    minutes.
     """
-    reducible = {Role.RUN_LONG, Role.RUN_EASY, Role.BIKE_LONG, Role.BIKE_EASY, Role.SWIM}
     peak = 0
     for week in weeks:
         if week.exempt:
             continue
         limit = peak * MAX_RAMP if peak else None
-        while limit is not None and week.minutes > limit:
-            options = [
-                s
-                for s in week.sessions
-                if s.role in reducible and not s.fixed and s.duration - 5 >= MIN_MINUTES[s.role]
-            ]
-            if not options:
-                break
-            max(options, key=lambda s: s.duration).shorten(5)
+        while limit is not None and week.minutes > limit and _shorten_one(week, refs):
+            pass
         if not any(s.role == Role.RACE for s in week.sessions):
             peak = max(peak, week.minutes)
+
+
+def _shorten_one(week: DraftWeek, refs: References) -> bool:
+    movable = [
+        s for s in sorted(week.sessions, key=lambda s: -s.duration) if s.entry and not s.fixed
+    ]
+    soft = [s for s in movable if s.role in SOFT_ROLES]
+    firm = [s for s in movable if s.role not in SOFT_ROLES]
+    long_enough = [s for s in soft + firm if s.duration - 5 >= MIN_MINUTES[s.role]]
+    tries = [(s, s.entry) for s in long_enough]
+    tries += [(s, catalog.FALLBACKS[s.role]) for s in long_enough + soft + firm]
+    return any(s.shorten(entry, refs) for s, entry in tries)

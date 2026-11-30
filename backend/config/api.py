@@ -25,6 +25,7 @@ from streaks.services import StreakError
 from tasks.api import router as tasks_router
 from tasks.services import TaskError
 from training.api import router as training_router
+from training.bank import BankError, UnknownTemplate
 from training.services import TrainingError
 
 api = NinjaAPI(
@@ -65,6 +66,18 @@ def on_task_error(request: HttpRequest, exc: TaskError):
 def on_training_error(request: HttpRequest, exc: TrainingError):
     """Plan impossible ou règle d'entraînement violée → 400 lisible."""
     return api.create_response(request, {"detail": str(exc)}, status=400)
+
+
+@api.exception_handler(BankError)
+def on_bank_error(request: HttpRequest, exc: BankError):
+    return api.create_response(request, {"detail": str(exc)}, status=400)
+
+
+@api.exception_handler(UnknownTemplate)
+def on_unknown_template(request: HttpRequest, exc: UnknownTemplate):
+    return api.create_response(
+        request, {"detail": "Séance introuvable dans la banque."}, status=404
+    )
 
 
 @api.exception_handler(ContractError)

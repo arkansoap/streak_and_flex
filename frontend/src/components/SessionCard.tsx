@@ -9,10 +9,12 @@
 
 import type { FormEvent } from "react";
 import { useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 
 import type { SessionInput, SessionResult, TrainingPlan, TrainingSession } from "../api/types";
-import { useDeleteSession, useSetResult, useUpdateSession } from "../hooks/useTraining";
+import { useDeleteSession, useSetResult, useSwapOptions, useSwapSession, useUpdateSession } from "../hooks/useTraining";
 import { WEEKDAY_SHORT, addDays, formatShort, mondayOf, shortTime, todayIso } from "../lib/dates";
+import { durationRange } from "../lib/blocks";
 import { errorMessage } from "../lib/status";
 import { RESULTS, ROLES, SPORTS, durationText } from "../lib/training";
 
@@ -25,7 +27,7 @@ interface Props {
 }
 
 /** Les modes du bas de carte s'excluent : une seule valeur plutôt que trois booléens. */
-type Mode = "none" | "move" | "edit" | "delete";
+type Mode = "none" | "move" | "edit" | "swap" | "delete";
 
 export function SessionCard({ session, plan, open: initiallyOpen = false, showDate = false }: Props) {
   const [open, setOpen] = useState(initiallyOpen);
@@ -61,6 +63,8 @@ export function SessionCard({ session, plan, open: initiallyOpen = false, showDa
 function SessionBody({ session, plan }: Pick<Props, "session" | "plan">) {
   const [mode, setMode] = useState<Mode>("none");
   const setResult = useSetResult(session.id);
+  const { pathname, search } = useLocation();
+  const inBank = session.sport !== "race" && session.sport !== "recovery";
   const todo = session.result === "todo";
   const future = session.date > todayIso();
   const toggle = (next: Mode) => setMode(mode === next ? "none" : next);
@@ -81,6 +85,11 @@ function SessionBody({ session, plan }: Pick<Props, "session" | "plan">) {
           <button type="button" className="btn" aria-pressed={mode === "edit"} onClick={() => toggle("edit")}>
             Modifier
           </button>
+          {inBank && (
+            <button type="button" className="btn" aria-pressed={mode === "swap"} onClick={() => toggle("swap")}>
+              Remplacer
+            </button>
+          )}
           {session.sport !== "race" && (
             <button type="button" className="btn btn-danger" aria-pressed={mode === "delete"} onClick={() => toggle("delete")}>
               Retirer
@@ -93,7 +102,13 @@ function SessionBody({ session, plan }: Pick<Props, "session" | "plan">) {
 
       {todo && mode === "move" && <MovePanel session={session} plan={plan} onDone={() => setMode("none")} />}
       {todo && mode === "edit" && <EditForm session={session} onDone={() => setMode("none")} />}
+      {todo && mode === "swap" && <SwapPanel session={session} onDone={() => setMode("none")} />}
       {todo && mode === "delete" && <DeletePanel session={session} onCancel={() => setMode("none")} />}
+      {inBank && (
+        <Link to={`/entrainement/banque/nouvelle?seance=${session.id}`} state={{ back: `${pathname}${search}` }} className="link link-left small">
+          Ajouter cette séance à la banque
+        </Link>
+      )}
     </div>
   );
 }
@@ -261,6 +276,67 @@ export function SessionForm({ initial, submitLabel, lockRole, pending, error, on
         </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Changer le contenu sans toucher au jour : « Autre proposition » laisse l'app choisir une séance
+ * équivalente (on peut recliquer), la liste laisse choisir n'importe quelle séance du même sport.
+ */
+function SwapPanel({ session, onDone }: { session: TrainingSession; onDone: () => void }) {
+  const swap = useSwapSession(session.id);
+  const options = useSwapOptions(session.id);
+  const [text, setText] = useState("");
+  const [longer, setLonger] = useState(false);
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = (options.data ?? []).filter(({ fits, template }) => {
+    const haystack = [template.title, ...template.lines].join(" ").toLowerCase();
+    return (fits || longer) && words.every((word) => haystack.includes(word));
+  });
+
+  return (
+    <div className="session-panel">
+      <div className="actions">
+        <button type="button" className="btn btn-primary" disabled={swap.isPending} onClick={() => swap.mutate(null)}>
+          Autre proposition
+        </button>
+        <button type="button" className="btn" onClick={onDone}>
+          Garder celle-ci
+        </button>
+      </div>
+      {swap.isError && <p className="error">{errorMessage(swap.error)}</p>}
+      <p className="small muted">Ou choisis dans la banque ({durationText(session.duration)} prévues) :</p>
+      <div className="row">
+        <label className="field grow">
+          Chercher
+          <input type="search" className="input" value={text} onChange={(e) => setText(e.target.value)} />
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={longer} onChange={(e) => setLonger(e.target.checked)} />
+          Montrer aussi les plus longues
+        </label>
+      </div>
+      {options.isPending && <p className="muted">Chargement…</p>}
+      {options.isError && <p className="error">{errorMessage(options.error)}</p>}
+      {options.data && found.length === 0 && <p className="muted small">Aucune séance avec ces critères.</p>}
+      <ul className="plain swap-options">
+        {found.map(({ template }) => (
+          <li key={template.key}>
+            <div>
+              <strong>{template.title}</strong>
+              {template.favorite && <span aria-label="favorite"> ★</span>}
+              <span className="small muted swap-detail">
+                {durationRange(template)} · {template.is_hard ? "dure · " : ""}
+                {template.lines.join(" · ")}
+              </span>
+            </div>
+            <button type="button" className="btn" aria-label={`Choisir ${template.title}`} disabled={swap.isPending} onClick={() => swap.mutate(template.key, { onSuccess: onDone })}>
+              Choisir
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

@@ -22,6 +22,8 @@ import { StreakDetailPage } from "./pages/StreakDetailPage";
 import { StreakFormPage } from "./pages/StreakFormPage";
 import { StreaksPage } from "./pages/StreaksPage";
 import { TasksLayout, TasksListPage, TasksMatrixPage } from "./pages/TasksPages";
+import { TemplateFormPage } from "./pages/TemplateFormPage";
+import { TemplateImportPage } from "./pages/TemplateImportPage";
 import { TodayPage } from "./pages/TodayPage";
 import { TrainingBuilderPage } from "./pages/TrainingBuilderPage";
 import { TrainingLibraryPage } from "./pages/TrainingLibraryPage";
@@ -59,6 +61,9 @@ export function App() {
           <Route path="plan" element={<TrainingPlanPage />} />
           <Route path="banque" element={<TrainingLibraryPage />} />
         </Route>
+        <Route path="entrainement/banque/nouvelle" element={<TemplateFormPage />} />
+        <Route path="entrainement/banque/importer" element={<TemplateImportPage />} />
+        <Route path="entrainement/banque/:key" element={<TemplateFormPage />} />
         <Route path="entrainement/nouveau" element={<TrainingBuilderPage />} />
         <Route path="agenda" element={<AgendaRedirect />} />
         <Route path="archives" element={<Navigate to="/streaks/archives" replace />} />

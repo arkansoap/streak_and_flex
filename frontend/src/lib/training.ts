@@ -46,6 +46,7 @@ export const ROLES = [
   { role: "run_quality", label: "Course : qualité" },
   { role: "run_easy", label: "Course : footing" },
   { role: "bike_long", label: "Vélo long" },
+  { role: "bike_quality", label: "Vélo : qualité" },
   { role: "bike_easy", label: "Vélo souple" },
   { role: "swim", label: "Natation" },
   { role: "strength", label: "Renfo" },

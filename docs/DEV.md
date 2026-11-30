@@ -13,6 +13,7 @@
 ```bash
 cp .env.example .env   # une fois
 scripts/dev.sh         # tout démarre ; Ctrl+C arrête Django et Vite, la base reste up
+scripts/dev.sh --google   # pareil, avec Google (coupé par défaut : il écrit dans le vrai agenda)
 ```
 
 | Service | URL |

@@ -71,7 +71,8 @@ l'appareil (`localStorage`), pas côté serveur.
    - `http://localhost:5180/api/google/callback` (dev)
    - `https://streak.mondomaine.fr/api/google/callback` (prod)
 6. Copier l'ID client et le secret dans `.env` (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`),
-   vérifier `APP_URL`, redémarrer le backend.
+   vérifier `APP_URL`, redémarrer le backend. En dev, lancer `scripts/dev.sh --google` : sans cette
+   option, le script coupe Google pour ne pas écrire dans un vrai agenda pendant les essais.
 
 Puis dans l'app : Tâches › Agenda › « Se connecter avec Google » › accepter. La première
 synchronisation part aussitôt et crée le calendrier dédié.

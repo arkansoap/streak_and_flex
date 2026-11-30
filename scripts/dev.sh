@@ -1,8 +1,17 @@
 #!/usr/bin/env bash
 # Démarre tout l'environnement de dev en une commande : Postgres (Docker), Django (8010),
 # Vite (5180). Ctrl+C arrête les deux serveurs ; la base reste en route.
+#
+# Google est coupé par défaut : la base locale peut être reliée à un vrai compte, et l'app
+# synchronise dès son ouverture. `scripts/dev.sh --google` le rallume.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+case "${1:-}" in
+  "") export GOOGLE_CLIENT_ID= GOOGLE_CLIENT_SECRET=; google="coupé (scripts/dev.sh --google pour l'activer)" ;;
+  --google) google="ACTIF : l'app écrit dans le vrai agenda du compte relié" ;;
+  *) echo "Usage : scripts/dev.sh [--google]" >&2; exit 1 ;;
+esac
 
 [[ -f .env ]] || { cp .env.example .env; echo ".env créé depuis .env.example"; }
 
@@ -24,5 +33,6 @@ trap 'kill 0' EXIT INT TERM
 echo
 echo "  Front : http://localhost:5180   API : http://localhost:8010/api/docs   Admin : http://localhost:8010/admin/"
 echo "  Compte local : dev / dev (créé si la base n'en avait aucun)"
+echo "  Google : $google"
 echo
 wait

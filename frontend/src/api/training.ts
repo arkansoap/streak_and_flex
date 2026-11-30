@@ -7,6 +7,10 @@ import type {
   ImportDraft,
   PlanPatch,
   PlanPreview,
+  Race,
+  RaceInput,
+  RaceList,
+  RacePreview,
   SessionInput,
   SessionResult,
   SessionTemplate,
@@ -58,3 +62,10 @@ export const previewImport = (input: { text: string; sport: BankSport | ""; per_
 export const importTemplates = (templates: TemplateInput[]) =>
   api<SessionTemplate[]>("/training/templates/import", { method: "POST", json: { templates } });
 export const saveBenchmarks = (input: Benchmarks) => api<Benchmarks>("/training/benchmarks", { method: "PUT", json: input });
+
+export const getRaces = () => api<RaceList>("/training/races");
+export const saveRace = (id: number | null, input: RaceInput) =>
+  api<Race>(id ? `/training/races/${id}` : "/training/races", { method: id ? "PUT" : "POST", json: input });
+export const deleteRace = (id: number) => api<void>(`/training/races/${id}`, { method: "DELETE" });
+export const previewRace = (id: number | null, input: RaceInput) =>
+  api<RacePreview>(`/training/races/preview${id ? `?race_id=${id}` : ""}`, { method: "POST", json: input });

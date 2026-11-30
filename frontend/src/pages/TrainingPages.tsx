@@ -1,7 +1,7 @@
 /**
- * L'onglet Entraînement : un gabarit (titre + trois vues) et deux de ses vues, la semaine et
- * le plan. La troisième est la banque de séances (TrainingLibraryPage), l'assistant de
- * création a sa propre page (TrainingBuilderPage).
+ * L'onglet Entraînement : un gabarit (titre + quatre vues) et deux de ses vues, la semaine et
+ * le plan. Les autres sont les dossards (RacesPage) et la banque de séances
+ * (TrainingLibraryPage) ; l'assistant de création a sa propre page (TrainingBuilderPage).
  *
  * La semaine affichée est dans l'adresse (`?semaine=4`) : le bouton Retour et un lien depuis
  * la vue Plan fonctionnent sans état à gérer. En Vue, ce serait `route.query.semaine`.
@@ -32,6 +32,9 @@ export function TrainingLayout() {
           </NavLink>
           <NavLink to="/entrainement/plan" className={tabClass}>
             Plan
+          </NavLink>
+          <NavLink to="/entrainement/dossards" className={tabClass}>
+            Dossards
           </NavLink>
           <NavLink to="/entrainement/banque" className={tabClass}>
             Banque

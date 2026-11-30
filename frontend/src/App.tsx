@@ -18,6 +18,8 @@ import { AgendaPage } from "./pages/AgendaPage";
 import { ContractDetailPage } from "./pages/ContractDetailPage";
 import { ContractFormPage } from "./pages/ContractFormPage";
 import { ContractsPage } from "./pages/ContractsPage";
+import { RaceFormPage } from "./pages/RaceFormPage";
+import { RacesPage } from "./pages/RacesPage";
 import { StreakDetailPage } from "./pages/StreakDetailPage";
 import { StreakFormPage } from "./pages/StreakFormPage";
 import { StreaksPage } from "./pages/StreaksPage";
@@ -59,8 +61,11 @@ export function App() {
         <Route path="entrainement" element={<TrainingLayout />}>
           <Route index element={<TrainingWeekPage />} />
           <Route path="plan" element={<TrainingPlanPage />} />
+          <Route path="dossards" element={<RacesPage />} />
           <Route path="banque" element={<TrainingLibraryPage />} />
         </Route>
+        <Route path="entrainement/dossards/nouveau" element={<RaceFormPage />} />
+        <Route path="entrainement/dossards/:id" element={<RaceFormPage />} />
         <Route path="entrainement/banque/nouvelle" element={<TemplateFormPage />} />
         <Route path="entrainement/banque/importer" element={<TemplateImportPage />} />
         <Route path="entrainement/banque/:key" element={<TemplateFormPage />} />

@@ -250,3 +250,68 @@ class Benchmarks(models.Model):
 
     def __str__(self) -> str:
         return "Repères"
+
+
+class Race(models.Model):
+    """
+    Un dossard : une course prévue ou envisagée. Son poids se déduit (`races.py`) ; `weight`
+    n'est rempli que s'il a été imposé à la main.
+    """
+
+    class Discipline(models.TextChoices):
+        ROAD = "road", "Route"
+        TRAIL = "trail", "Trail"
+        TRI = "tri", "Triathlon"
+
+    class Status(models.TextChoices):
+        MAIN = "main", "Principal"
+        SIDE = "side", "Secondaire"
+        MAYBE = "maybe", "Envisagé"
+
+    class Weight(models.TextChoices):
+        LIGHT = "light", "Léger"
+        MEDIUM = "medium", "Moyen"
+        BIG = "big", "Gros"
+        HUGE = "huge", "Très gros"
+
+    class Form(models.TextChoices):
+        RUN10 = "run10", "10 km"
+        HALF = "half", "Semi-marathon"
+        MARATHON = "marathon", "Marathon"
+        OTHER = "other", "Autre distance"
+        TRAIL = "trail", "Trail"
+        TRI_XS = "tri_xs", "Triathlon XS"
+        TRI_S = "tri_s", "Triathlon S"
+        TRI_M = "tri_m", "Triathlon M"
+        TRI_HALF = "tri_half", "Triathlon half (70.3)"
+        TRI_L = "tri_l", "Triathlon L"
+        TRI_XL = "tri_xl", "Triathlon XL"
+        TRI_XXL = "tri_xxl", "Triathlon XXL (Ironman)"
+
+    name = models.CharField(max_length=80, blank=True)
+    date = models.DateField()
+    status = models.CharField(max_length=6, choices=Status.choices)
+    discipline = models.CharField(max_length=6, choices=Discipline.choices)
+    form = models.CharField(max_length=10, choices=Form.choices)
+    distance_km = models.FloatField(null=True, blank=True, help_text="Route et trail.")
+    elevation = models.PositiveIntegerField(
+        null=True, blank=True, help_text="D+ en mètres. Vide : inconnu."
+    )
+    swim_m = models.PositiveIntegerField(null=True, blank=True)
+    bike_km = models.FloatField(null=True, blank=True)
+    run_km = models.FloatField(null=True, blank=True)
+    goal_seconds = models.PositiveIntegerField(null=True, blank=True, help_text="Temps visé.")
+    weight = models.CharField(
+        max_length=6, choices=Weight.choices, blank=True, help_text="Imposé. Vide : déduit."
+    )
+    weekend_minutes = models.PositiveSmallIntegerField(
+        null=True, blank=True, help_text="Maximum d'un week-end choc. Vide : aucun week-end choc."
+    )
+    note = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["date", "id"]
+
+    def __str__(self) -> str:
+        return f"{self.date} — {self.name or self.get_form_display()}"

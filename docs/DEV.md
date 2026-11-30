@@ -63,7 +63,7 @@ streak_and_flex/
 │   ├── agenda/            # Google Agenda : google.py (client REST), services.py (sync), api.py
 │   ├── contracts/         # contrats : models.py, services.py (règles), schemas.py, api.py, tests/
 │   ├── tasks/             # todo : models.py, services.py (règles), google_sync.py (Google Tasks), api.py, tests/
-│   ├── training/          # entraînement : builder.py (constructeur), checks.py (contrôle), blocks.py et catalog.py (séances), importer.py (texte collé), bank.py (banque), services.py, tests/
+│   ├── training/          # entraînement : builder.py (constructeur), checks.py (contrôle), blocks.py et catalog.py (séances), importer.py (texte collé), bank.py (banque), races.py (dossards), services.py, tests/
 │   ├── streaks/           # l'app métier
 │   │   ├── models.py      # Streak, CheckIn, enums Period / Level
 │   │   ├── services.py    # règles du streak (fonctions pures) — le cœur

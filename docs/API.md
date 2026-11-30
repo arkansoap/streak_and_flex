@@ -158,4 +158,9 @@ Règles : docs/TRAINING.md. `BriefIn` = les réponses de l'assistant.
 | DELETE | `/training/templates/{key}` | | `204` | Supprime une des miennes, rétablit une séance d'origine |
 | POST | `/training/templates/import/preview` | `{"text", "sport", "per_line"}` | `ImportDraftOut[]` | Ce que l'app comprend ; n'écrit rien |
 | POST | `/training/templates/import` | `{"templates": TemplateIn[]}` | `201 TemplateOut[]` | Toutes ou aucune |
+| GET | `/training/races` | | `{"races": RaceOut[], "forms": RaceFormOut[]}` | Dossards par date, formats et leurs distances |
+| POST | `/training/races` | `RaceIn` | `201 RaceOut` | Ajoute ; 400 si un autre principal est à moins de 24 semaines |
+| POST | `/training/races/preview?race_id=` | `RaceIn` | `RacePreviewOut` | Poids, conflit, alertes ; n'écrit rien. `race_id` : le dossard en cours de modification |
+| PUT | `/training/races/{id}` | `RaceIn` | `RaceOut` | Modifie |
+| DELETE | `/training/races/{id}` | | `204` | Supprime |
 | PUT | `/training/benchmarks` | `BenchmarksIn` | `BenchmarksIn` | Repères : 10 km, 400 m, FTP |

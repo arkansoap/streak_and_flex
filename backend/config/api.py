@@ -26,6 +26,7 @@ from tasks.api import router as tasks_router
 from tasks.services import TaskError
 from training.api import router as training_router
 from training.bank import BankError, UnknownTemplate
+from training.races import RaceError
 from training.services import TrainingError
 
 api = NinjaAPI(
@@ -70,6 +71,11 @@ def on_training_error(request: HttpRequest, exc: TrainingError):
 
 @api.exception_handler(BankError)
 def on_bank_error(request: HttpRequest, exc: BankError):
+    return api.create_response(request, {"detail": str(exc)}, status=400)
+
+
+@api.exception_handler(RaceError)
+def on_race_error(request: HttpRequest, exc: RaceError):
     return api.create_response(request, {"detail": str(exc)}, status=400)
 
 

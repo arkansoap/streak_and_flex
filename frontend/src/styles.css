@@ -626,3 +626,19 @@ ul.swap-options { display: grid; gap: 0.35rem; max-height: 24rem; overflow-y: au
   .swap-options li { flex-direction: column; align-items: stretch; }
   .swap-options li .btn { justify-content: center; }
 }
+
+/* Dossards */
+.race-date { display: block; font-weight: 400; }
+.race-cost { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.15rem 0.75rem; margin: 0; }
+.race-cost dt { color: var(--text-2); }
+.race-cost dd { margin: 0; }
+.race-conflict { flex-wrap: wrap; }
+.race-conflict span { flex: 1 1 14rem; }
+.race-number { width: 9rem; max-width: 100%; }
+.session-body .notice, .form .notice { margin: 0; }
+.form fieldset p { margin: 0; }
+/* Quatre vues tiennent sur une ligne jusqu'à 320 px de large. */
+@media (max-width: 420px) {
+  .page-head .btn-group { max-width: 100%; }
+  .page-head .btn-group .btn { padding-inline: 0.5rem; font-size: 0.92rem; }
+}

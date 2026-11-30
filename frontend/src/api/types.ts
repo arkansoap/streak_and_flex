@@ -604,3 +604,84 @@ export interface SwapOption {
   fits: boolean;
   template: SessionTemplate;
 }
+
+/* --- Dossards --- */
+
+export type RaceDiscipline = "road" | "trail" | "tri";
+export type RaceStatus = "main" | "side" | "maybe";
+export type RaceWeight = "light" | "medium" | "big" | "huge";
+export type RaceFormKey =
+  | "run10"
+  | "half"
+  | "marathon"
+  | "other"
+  | "trail"
+  | "tri_xs"
+  | "tri_s"
+  | "tri_m"
+  | "tri_half"
+  | "tri_l"
+  | "tri_xl"
+  | "tri_xxl";
+
+/** La fiche. Seuls les champs de la discipline comptent, le serveur vide les autres. */
+export interface RaceInput {
+  name: string;
+  date: string;
+  discipline: RaceDiscipline;
+  status: RaceStatus;
+  form: RaceFormKey | "";
+  distance_km: number | null;
+  /** `null` : inconnu. 0 : plat. */
+  elevation: number | null;
+  swim_m: number | null;
+  bike_km: number | null;
+  run_km: number | null;
+  goal: string;
+  /** Vide : poids déduit. */
+  weight: RaceWeight | "";
+  weekend_minutes: number | null;
+  note: string;
+}
+
+/** Une fiche et ce que le serveur en déduit. */
+export interface RaceShown extends RaceInput {
+  label: string;
+  shape: string;
+  weight_auto: RaceWeight;
+  weight_used: RaceWeight;
+  reason: string;
+  ultra: boolean;
+  incomplete: boolean;
+  prep: string;
+  before: string;
+  after: string;
+  alerts: string[];
+}
+
+export interface Race extends RaceShown {
+  id: number;
+  days_left: number;
+}
+
+export interface RacePreview extends RaceShown {
+  /** Pourquoi il ne peut pas être principal. Vide s'il le peut. */
+  conflict: string;
+  same_day: string;
+}
+
+/** Un format proposé, avec ses distances : la fiche les remplit d'office. */
+export interface RaceForm {
+  form: RaceFormKey;
+  label: string;
+  discipline: RaceDiscipline;
+  distance_km: number | null;
+  swim_m: number | null;
+  bike_km: number | null;
+  run_km: number | null;
+}
+
+export interface RaceList {
+  races: Race[];
+  forms: RaceForm[];
+}

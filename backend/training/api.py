@@ -11,10 +11,10 @@ from ninja import Query, Router, Status
 
 from streaks.schemas import Detail
 
-from . import bank, services
+from . import bank, races, services
 from .blocks import Entry
 from .checks import check_plan, missing, sport_counts, training_minutes
-from .models import Plan, Result, Session, Week
+from .models import Plan, Race, Result, Session, Week
 from .schemas import (
     BenchmarksIn,
     BriefIn,
@@ -27,6 +27,10 @@ from .schemas import (
     PlanOut,
     PlanPatch,
     PreviewOut,
+    RaceIn,
+    RaceOut,
+    RacePreviewOut,
+    RacesOut,
     ResultIn,
     SessionIn,
     SessionOut,
@@ -351,4 +355,51 @@ def flag_template(request: HttpRequest, key: str, payload: TemplateFlags):
 )
 def delete_template(request: HttpRequest, key: str):
     bank.remove(key)
+    return Status(204, None)
+
+
+def race_out(race: Race) -> dict:
+    everyone = list(Race.objects.all())
+    return races.describe(race, races.list_alerts(race, everyone), services.today())
+
+
+def _get_race(race_id: int) -> Race:
+    return get_object_or_404(Race, pk=race_id)
+
+
+@router.get("/races", response=RacesOut, summary="Dossards, et formats proposés")
+def list_races(request: HttpRequest):
+    everyone, ref_day = list(Race.objects.all()), services.today()
+    return {
+        "races": [races.describe(r, races.list_alerts(r, everyone), ref_day) for r in everyone],
+        "forms": races.forms_out(),
+    }
+
+
+@router.post("/races", response={201: RaceOut, 400: Detail}, summary="Ajoute un dossard")
+def create_race(request: HttpRequest, payload: RaceIn):
+    return Status(201, race_out(races.save(payload.dict())))
+
+
+@router.post(
+    "/races/preview",
+    response={200: RacePreviewOut, 400: Detail, 404: Detail},
+    summary="Poids, conflit et alertes d'une fiche en cours de saisie ; n'écrit rien",
+)
+def preview_race(request: HttpRequest, payload: RaceIn, race_id: int | None = Query(None)):
+    return races.preview(payload.dict(), _get_race(race_id) if race_id else None)
+
+
+@router.put(
+    "/races/{race_id}",
+    response={200: RaceOut, 400: Detail, 404: Detail},
+    summary="Modifie un dossard",
+)
+def update_race(request: HttpRequest, race_id: int, payload: RaceIn):
+    return race_out(races.save(payload.dict(), _get_race(race_id)))
+
+
+@router.delete("/races/{race_id}", response={204: None, 404: Detail}, summary="Supprime un dossard")
+def delete_race(request: HttpRequest, race_id: int):
+    _get_race(race_id).delete()
     return Status(204, None)

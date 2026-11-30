@@ -10,7 +10,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect, useState } from "react";
 
 import * as trainingApi from "../api/training";
-import type { PlanPatch, SessionInput, SessionResult, TemplateInput, TrainingBrief } from "../api/types";
+import type { PlanPatch, RaceInput, SessionInput, SessionResult, TemplateInput, TrainingBrief } from "../api/types";
+import { isReady } from "../lib/races";
 import { contractKeys, streakKeys, trainingKeys } from "./keys";
 
 export function useCurrentPlan() {
@@ -158,5 +159,32 @@ export function useSessionTemplate(sessionId: number | null) {
     staleTime: 0,
     gcTime: 0,
     refetchOnWindowFocus: false,
+  });
+}
+
+export function useRaces() {
+  return useQuery({ queryKey: trainingKeys.races, queryFn: trainingApi.getRaces });
+}
+
+export function useSaveRace(id: number | null) {
+  return useMutation({ mutationFn: (input: RaceInput) => trainingApi.saveRace(id, input), onSuccess: useInvalidateTraining() });
+}
+
+export function useDeleteRace() {
+  return useMutation({ mutationFn: trainingApi.deleteRace, onSuccess: useInvalidateTraining() });
+}
+
+/** Poids et alertes d'une fiche en cours de saisie, dès qu'elle est assez remplie. */
+export function useRacePreview(input: RaceInput, id: number | null) {
+  const settled = useDebounced(input, 350);
+  return useQuery({
+    queryKey: trainingKeys.racePreview(id, settled),
+    queryFn: () => trainingApi.previewRace(id, settled),
+    enabled: isReady(settled),
+    placeholderData: keepPreviousData,
+    retry: false,
+    // L'avis dépend des autres dossards, qui peuvent changer entre deux visites.
+    staleTime: 0,
+    gcTime: 0,
   });
 }

@@ -8,7 +8,7 @@ from ninja import Field, Schema
 
 from streaks.schemas import ContractRefOut
 
-from .models import Phase, RaceKind, Result, Role, Sport, Usage
+from .models import Phase, Race, RaceKind, Result, Role, Sport, Usage
 
 TrainableSport = Literal["swim", "bike", "run", "strength"]
 CoreSport = Literal["swim", "bike", "run"]
@@ -317,3 +317,71 @@ class SwapIn(Schema):
     """`key` vide : l'app propose une autre séance équivalente."""
 
     key: str | None = None
+
+
+# --- Dossards ---------------------------------------------------------------------------
+
+
+class RaceIn(Schema):
+    """
+    La fiche d'un dossard. Seuls les champs de sa discipline comptent : distance et D+ en trail
+    et sur route, trois distances en triathlon (vides : celles du format).
+    """
+
+    name: str = Field("", max_length=80)
+    date: Date
+    discipline: Race.Discipline
+    status: Race.Status
+    form: Race.Form | Literal[""] = ""
+    distance_km: float | None = Field(None, gt=0, le=1000)
+    elevation: int | None = Field(None, ge=0, le=60_000)
+    swim_m: int | None = Field(None, gt=0, le=20_000)
+    bike_km: float | None = Field(None, gt=0, le=1000)
+    run_km: float | None = Field(None, gt=0, le=300)
+    goal: str = Field("", max_length=12)
+    weight: Race.Weight | Literal[""] = ""
+    weekend_minutes: int | None = Field(None, ge=60, le=1800)
+    note: str = Field("", max_length=1000)
+
+
+class RaceShown(RaceIn):
+    """Un dossard et ce que le serveur en déduit. `weight` : imposé, `weight_used` : retenu."""
+
+    label: str
+    shape: str
+    weight_auto: Race.Weight
+    weight_used: Race.Weight
+    reason: str
+    ultra: bool
+    incomplete: bool
+    prep: str
+    before: str
+    after: str
+    alerts: list[str]
+
+
+class RaceOut(RaceShown):
+    id: int
+    days_left: int
+
+
+class RacePreviewOut(RaceShown):
+    """`conflict` : ne peut pas être principal. `same_day` : un autre dossard ce jour-là."""
+
+    conflict: str
+    same_day: str
+
+
+class RaceFormOut(Schema):
+    form: Race.Form
+    label: str
+    discipline: Race.Discipline
+    distance_km: float | None
+    swim_m: int | None
+    bike_km: float | None
+    run_km: float | None
+
+
+class RacesOut(Schema):
+    races: list[RaceOut]
+    forms: list[RaceFormOut]

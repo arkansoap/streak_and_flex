@@ -39,6 +39,43 @@ Une modification à la main n'est jamais bloquée, la règle non tenue est seule
 
 Ce sont des règles générales : elles ne voient ni la fatigue ni les blessures.
 
+## Dossards
+
+Les courses prévues ou envisagées (`training/races.py`). La construction du plan n'en tient pas
+compte : l'assistant a ses propres champs de course.
+
+| Discipline | Ce qu'on donne |
+|---|---|
+| Route | 10 km, semi, marathon ou distance libre ; D+ facultatif |
+| Trail | Distance et D+ (0 si plat) ; le D+ peut manquer sur un dossard envisagé, le poids est alors estimé sur la distance |
+| Triathlon | XS, S, M, half, L, XL ou XXL : les trois distances se remplissent et se corrigent ; D+ vélo facultatif |
+
+Formats de triathlon : distances fédérales, sauf le half (1 900 m, 90 km, 21,1 km), absent de leur
+liste. Un triathlon type Ironman est le XXL.
+
+**Poids**, déduit et modifiable. Km-effort = distance + D+ / 100. Ultra-trail : plus de 100 km, ou au
+moins 115 km-effort.
+
+| Poids | Courses | Préparation | Avant | Après (total) |
+|---|---|---|---|---|
+| Léger | Jusqu'à 15 km-effort ; triathlon XS, S | aucune | 1 jour | 1 jour |
+| Moyen | Au-dessus ; triathlon M | 3 semaines | 4 jours | 7 jours |
+| Gros | Dès 75 km-effort ou 42 km ; half, L, XL | 6 semaines | 14 jours | 17 jours |
+| Très gros | Ultra-trail ; 75 km ou plus sur route ; XXL | 12 semaines | 14 jours | 35 jours |
+
+**Statut** : principal, secondaire ou envisagé.
+
+- Deux principaux à moins de 24 semaines sont refusés ; la fiche propose le secondaire.
+- Deux dossards fermes le même jour sont refusés.
+- Signalé sans bloquer : une récupération qui recouvre la course, l'allègement ou la préparation
+  d'un autre dossard (la récupération passe avant) ; un très gros dossard secondaire à moins de 12
+  semaines d'un principal, avec ce qu'il resterait pour le préparer.
+- Un dossard envisagé ne gêne aucun autre ; il reçoit ses propres alertes.
+- Week-ends chocs : un maximum d'heures par week-end, sur les gros et très gros dossards. Vide, aucun.
+
+Temps visé : `38:00` ou `2h59` sur route jusqu'au marathon ; ailleurs, deux nombres sont toujours des
+heures et des minutes (`12h30`, `4:45`).
+
 ## Valider une séance
 
 | Réponse | Niveau du streak |
@@ -123,8 +160,9 @@ validé peut être supprimé. Les réponses de l'assistant sont gardées dans `P
 
 - `backend/training/` : `models.py`, `library.py` (chronos), `blocks.py` (blocs, intensités),
   `catalog.py` (séances d'origine), `importer.py` (texte collé), `bank.py` (règles de la banque),
-  `builder.py` (construction), `checks.py` (contrôle), `services.py` (règles de suivi), `api.py`.
+  `races.py` (dossards), `builder.py` (construction), `checks.py` (contrôle), `services.py` (règles de suivi), `api.py`.
 - Front : `pages/TrainingPages.tsx` (semaine, plan), `TrainingBuilderPage.tsx`,
-  `TrainingLibraryPage.tsx`, `TemplateFormPage.tsx`, `TemplateImportPage.tsx`,
+  `TrainingLibraryPage.tsx`, `TemplateFormPage.tsx`, `TemplateImportPage.tsx`, `RacesPage.tsx`,
+  `RaceFormPage.tsx`, `components/RaceWeight.tsx`, `lib/races.ts`,
   `components/BlockEditor.tsx`, `TemplateEditor.tsx`, `SessionCard.tsx`, `TodayTraining.tsx`,
   `hooks/useTraining.ts`, `lib/training.ts`, `lib/blocks.ts`.

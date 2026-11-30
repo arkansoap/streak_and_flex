@@ -121,6 +121,12 @@ def test_nothing_is_lost():
             assert re.search(rf"(?<!\d){int(number)}(?!\d)|{number}", output), (text, number, lines)
 
 
+def test_swim_kick_is_read():
+    draft, lines = read("300 souple, 4x50 battements planche R=15s, 4x50 éduc rattrapé", Sport.SWIM)
+    assert [b.zone for b in draft.blocks] == ["easy", "kick", "drill"]
+    assert "planche" in lines[1] and "rattrapé" in lines[2]
+
+
 def test_guessed_intensity_is_reported():
     draft, _ = read("4x5' R=2'", Sport.RUN)
     assert draft.guessed == ["4x5' R=2'"]

@@ -2,9 +2,11 @@
 Séances d'origine de la banque.
 
 Une partie de la course à pied reprend le plan marathon de Thibault (fourchettes et échauffements
-ajoutés). Le reste, natation, vélo, renfo, enchaînements et autres séances de course, suit des
-formats courants, sans source consultée ni relecture par un entraîneur. Une clé ne se renomme pas
-et ne se réutilise pas : les réglages de Thibault (`Template.origin`) y sont accrochés.
+ajoutés). La natation suit une trame en cinq parties tirée d'articles d'entraînement (30/11/2026,
+voir `docs/TRAINING.md`) ; le détail de ses séries n'a pas de source. Le reste, vélo, renfo,
+enchaînements et autres séances de course, suit des formats courants, sans source consultée. Rien
+n'a été relu par un entraîneur. Une clé ne se renomme pas et ne se réutilise pas : les réglages de
+Thibault (`Template.origin`) y sont accrochés.
 """
 
 from __future__ import annotations
@@ -50,12 +52,48 @@ def exercise(name, series, value, unit="reps", rest=30, note="") -> Block:
     )
 
 
-def swim_in(meters=300, to=400) -> Block:
-    return effort(meters, "easy", "m", to)
+# Natation : échauffement, éducatifs, pré-série, corps, retour au calme. Chaque partie porte sa
+# fourchette, pour que les cinq tiennent dans 30 min comme dans 1 h 15.
+
+
+def warm_mixed() -> list[Block]:
+    """Deux nages pour équilibrer les épaules ; à défaut de dos ou de brasse, crawl souple."""
+    return [
+        effort(100, "easy", "m", to=200, note="crawl"),
+        effort(100, "easy", "m", to=300, note="une longueur crawl, une longueur dos ou brasse"),
+    ]
+
+
+def warm_fifties() -> list[Block]:
+    return [reps(4, 50, "m", "easy", 10, to=10, note="un sur deux en dos ou en brasse")]
+
+
+def warm_legs() -> list[Block]:
+    return [
+        effort(100, "easy", "m", to=300, note="nages au choix"),
+        reps(2, 50, "m", "easy", 10, to=4, note="25 m battements, 25 m crawl"),
+    ]
+
+
+def drill(note, to=6) -> Block:
+    """Par 50 m, l'éducatif à l'aller et le crawl au retour : on finit toujours du bon côté."""
+    return reps(2, 50, "m", "drill", 10, to=to, note=f"aller : {note} ; retour : crawl")
+
+
+def pre_kick(note="planche ou bras devant") -> Block:
+    return reps(2, 50, "m", "kick", 15, to=6, note=note)
+
+
+def pre_pull(note="sans plaquettes, en allongeant") -> Block:
+    return reps(2, 50, "m", "pull", 10, to=6, note=note)
+
+
+def pre_build(note="de souple à soutenu dans chaque 50 m") -> Block:
+    return reps(2, 50, "m", "steady", 15, to=6, note=note)
 
 
 def swim_out(meters=100, to=200) -> Block:
-    return effort(meters, "easy", "m", to)
+    return effort(meters, "easy", "m", to, note="dos ou brasse si possible")
 
 
 def run(key, title, phases, *body, races=(), warm=20, gear=(), **more) -> Entry:
@@ -70,8 +108,9 @@ def bike(key, title, phases, *body, role=Role.BIKE_QUALITY, warm=(15, 20), **mor
     return Entry(f"bike-{key}", role, title, blocks, list(phases), **more)
 
 
-def swim(key, title, *body, phases=(), start=None, end=None, **more) -> Entry:
-    blocks = [start or swim_in(), *body, end or swim_out()]
+def swim(key, title, *body, warm, drills, pre=None, phases=(), **more) -> Entry:
+    """Séance à thème : les éducatifs et la pré-série préparent ce que le corps travaille."""
+    blocks = [*warm(), drills, *([pre] if pre else []), *body, swim_out()]
     return Entry(f"swim-{key}", Role.SWIM, title, blocks, list(phases), **more)
 
 
@@ -560,100 +599,208 @@ SWIM = [
     swim(
         "tech-catchup",
         "Technique : rattrapé",
-        reps(4, 50, "m", "drill", 15, to=10, note="rattrapé devant"),
-        reps(4, 100, "m", "easy", 15, to=10, note="en pensant à l'allongement"),
+        reps(3, 100, "m", "drill", 15, to=8, note="50 m rattrapé, 50 m crawl complet"),
+        reps(2, 50, "m", "easy", 15, to=8, note="en pensant à l'allongement"),
+        warm=warm_mixed,
+        drills=drill("rattrapé devant"),
+        pre=pre_kick("sur le côté, un bras devant"),
     ),
     swim(
         "tech-fists",
         "Technique : appuis",
-        reps(4, 50, "m", "drill", 15, to=8, note="poings fermés puis mains ouvertes"),
-        reps(4, 100, "m", "easy", 15, to=10),
+        reps(3, 100, "m", "drill", 15, to=8, note="50 m poings fermés, 50 m mains ouvertes"),
+        reps(2, 50, "m", "easy", 15, to=8, note="compter ses coups de bras"),
+        warm=warm_fifties,
+        drills=drill("godille devant"),
+        pre=pre_kick(),
     ),
     swim(
         "tech-breath",
         "Technique : respiration",
-        reps(4, 100, "m", "drill", 20, to=8, note="respiration tous les 3, puis 5 temps"),
-        reps(4, 50, "m", "steady", 15, to=12),
+        reps(3, 100, "m", "drill", 20, to=8, note="respiration tous les 3, puis 5 temps"),
+        reps(2, 50, "m", "easy", 15, to=8, note="respirer du côté le moins naturel"),
+        warm=warm_mixed,
+        drills=drill("6 battements sur le côté, changement de bras"),
+        pre=pre_kick("sur le côté"),
     ),
     swim(
         "tech-kick",
         "Technique : battements et gainage",
-        reps(4, 50, "m", "drill", 20, to=8, note="battements sur le côté"),
-        reps(4, 100, "m", "easy", 15, to=10),
+        reps(4, 50, "m", "drill", 15, to=12, note="25 m battements sur le côté, 25 m crawl"),
+        reps(2, 100, "m", "easy", 15, to=6, note="corps gainé, battements réguliers"),
+        warm=warm_legs,
+        drills=drill("superman"),
+        pre=pre_kick("planche, une longueur souple, une longueur tonique"),
         gear=["board"],
     ),
     swim(
         "tech-mix",
         "Technique et lignes rapides",
-        reps(4, 50, "m", "drill", 15, to=8, note="un éducatif par longueur"),
-        reps(4, 25, "m", "fast", 30, to=12),
+        reps(3, 100, "m", "drill", 15, to=8, note="un éducatif différent par longueur"),
+        reps(2, 50, "m", "fast", 30, to=6, note="aller vite, retour souple"),
+        warm=warm_mixed,
+        drills=drill("un éducatif au choix"),
+        pre=pre_kick(),
     ),
-    swim("end-300", "Endurance : 300 m", reps(2, 300, "m", "steady", 30, to=8)),
-    swim("end-400", "Endurance : 400 m", reps(2, 400, "m", "steady", 30, to=6)),
-    swim("end-200", "Endurance : 200 m", reps(3, 200, "m", "steady", 20, to=12)),
+    swim(
+        "end-300",
+        "Endurance : 300 m",
+        reps(1, 300, "m", "steady", 30, to=5),
+        reps(2, 50, "m", "easy", 15, to=4, note="en allongeant"),
+        warm=warm_mixed,
+        drills=drill("rattrapé devant"),
+        pre=pre_kick(),
+    ),
+    swim(
+        "end-400",
+        "Endurance : 400 m",
+        reps(1, 400, "m", "steady", 30, to=4),
+        reps(2, 50, "m", "easy", 15, to=4, note="en allongeant"),
+        warm=warm_fifties,
+        drills=drill("poings fermés"),
+        pre=pre_pull(),
+        gear=["pull"],
+    ),
+    swim(
+        "end-200",
+        "Endurance : 200 m",
+        reps(2, 200, "m", "steady", 20, to=7),
+        reps(2, 50, "m", "pull", 15, to=4, note="en allongeant"),
+        warm=warm_legs,
+        drills=drill("6 battements sur le côté, changement de bras"),
+        pre=pre_build(),
+        gear=["pull"],
+    ),
     swim(
         "end-pyramid",
         "Endurance : pyramide",
-        effort(100, "steady", "m", to=200),
-        effort(200, "steady", "m", to=400),
-        effort(300, "steady", "m", to=600),
-        effort(200, "steady", "m", to=400),
-        effort(100, "steady", "m", to=200),
+        effort(50, "steady", "m", to=200),
+        effort(100, "steady", "m", to=300),
+        effort(200, "steady", "m", to=500),
+        effort(100, "steady", "m", to=300),
+        effort(50, "steady", "m", to=200),
+        warm=warm_mixed,
+        drills=drill("bras tendu devant, l'autre travaille"),
+        pre=pre_build(),
     ),
     swim(
         "end-continuous",
         "Endurance : nage continue",
-        effort(600, "steady", "m", to=3000),
+        effort(500, "steady", "m", to=3000, note="sans s'arrêter"),
+        warm=warm_fifties,
+        drills=drill("rattrapé devant", to=4),
         phases=[BASE, DEV, SPE],
     ),
     swim(
         "force-100",
         "Force : pull et plaquettes",
-        reps(5, 100, "m", "pull", 20, to=16),
+        reps(4, 100, "m", "pull", 20, to=12, note="pull et plaquettes"),
+        reps(2, 50, "m", "easy", 15, to=6, note="sans matériel, retrouver l'appui"),
+        warm=warm_mixed,
+        drills=drill("godille devant"),
+        pre=pre_build(),
         gear=["pull", "paddles"],
     ),
     swim(
         "force-200",
         "Force : 200 m en pull",
-        reps(3, 200, "m", "pull", 30, to=10),
+        reps(2, 200, "m", "pull", 30, to=6, note="pull et plaquettes"),
+        reps(2, 50, "m", "easy", 15, to=6, note="sans matériel, retrouver l'appui"),
+        warm=warm_fifties,
+        drills=drill("poings fermés"),
+        pre=pre_kick(),
         gear=["pull", "paddles"],
     ),
     swim(
         "force-50",
         "Force : 50 m départ arrêté",
-        reps(8, 50, "m", "pull", 20, to=20),
+        reps(6, 50, "m", "pull", 20, to=16, note="départ sans pousser au mur"),
+        reps(2, 100, "m", "easy", 15, to=5, note="sans matériel, retrouver l'appui"),
+        warm=warm_legs,
+        drills=drill("godille en bas, poussée arrière"),
+        pre=pre_build(),
         phases=[BASE, DEV],
         gear=["pull", "paddles"],
     ),
     swim(
         "css-100",
         "Seuil : 100 m",
-        reps(6, 100, "m", "threshold", 20, to=20),
+        reps(5, 100, "m", "threshold", 20, to=14),
+        warm=warm_mixed,
+        drills=drill("poings fermés"),
+        pre=pre_pull(),
         phases=[BASE, DEV, SPE],
+        gear=["pull"],
     ),
-    swim("css-200", "Seuil : 200 m", reps(3, 200, "m", "threshold", 20, to=10), phases=[DEV, SPE]),
-    swim("css-400", "Seuil : 400 m", reps(2, 400, "m", "threshold", 40, to=5), phases=[DEV, SPE]),
+    swim(
+        "css-200",
+        "Seuil : 200 m",
+        reps(2, 200, "m", "threshold", 20, to=6),
+        reps(2, 50, "m", "easy", 15, to=4, note="en allongeant"),
+        warm=warm_fifties,
+        drills=drill("rattrapé devant"),
+        pre=pre_build(),
+        phases=[DEV, SPE],
+    ),
+    swim(
+        "css-400",
+        "Seuil : 400 m",
+        reps(1, 400, "m", "threshold", 40, to=3),
+        reps(2, 50, "m", "steady", 15, to=6, note="même allure, une respiration plus ample"),
+        warm=warm_mixed,
+        drills=drill("6 battements sur le côté, changement de bras"),
+        pre=pre_pull(),
+        phases=[DEV, SPE],
+        gear=["pull"],
+    ),
     swim(
         "css-broken",
         "Seuil : 300 m fractionnés",
-        reps(6, 50, "m", "threshold", 10, to=6, sets=2, set_rest=1),
-        reps(2, 100, "m", "threshold", 20, to=10),
+        reps(4, 50, "m", "threshold", 10, to=8, sets=2, set_rest=1),
+        reps(1, 100, "m", "threshold", 20, to=6),
+        warm=warm_legs,
+        drills=drill("bras tendu devant, l'autre travaille"),
+        pre=pre_build(),
         phases=[DEV, SPE],
     ),
-    swim("fast-50", "Vitesse : 50 m", reps(6, 50, "m", "fast", 30, to=20), phases=[DEV, SPE, TAP]),
+    swim(
+        "fast-50",
+        "Vitesse : 50 m",
+        reps(4, 50, "m", "fast", 30, to=16),
+        reps(2, 100, "m", "easy", 15, to=5, note="récupération, en allongeant"),
+        warm=warm_mixed,
+        drills=drill("crawl en fréquence"),
+        pre=pre_kick("une longueur souple, une longueur tonique"),
+        phases=[DEV, SPE, TAP],
+    ),
     swim(
         "fast-25",
         "Vitesse : 25 m",
-        reps(8, 25, "m", "sprint", 35, to=16),
-        reps(3, 100, "m", "easy", 15, to=8),
+        reps(4, 50, "m", "sprint", 35, to=10, note="aller à fond, retour souple"),
+        reps(2, 100, "m", "easy", 15, to=7, note="récupération, en allongeant"),
+        warm=warm_legs,
+        drills=drill("crawl tête hors de l'eau"),
+        pre=pre_kick("une longueur souple, une longueur tonique"),
         phases=[DEV, TAP],
     ),
-    swim("fast-100", "Vitesse : 100 m", reps(4, 100, "m", "fast", 45, to=12), phases=[SPE]),
+    swim(
+        "fast-100",
+        "Vitesse : 100 m",
+        reps(3, 100, "m", "fast", 45, to=9),
+        reps(2, 50, "m", "easy", 20, to=8, note="récupération, en allongeant"),
+        warm=warm_fifties,
+        drills=drill("poings fermés, en fréquence"),
+        pre=pre_build(),
+        phases=[SPE],
+    ),
     swim(
         "race",
         "Allure course et départ rapide",
         reps(4, 50, "m", "fast", 15, to=6, note="comme un départ"),
-        effort(300, "threshold", "m", to=1200),
+        effort(300, "threshold", "m", to=1200, note="enchaîner sans pause"),
+        warm=warm_mixed,
+        drills=drill("crawl tête hors de l'eau"),
+        pre=pre_build(),
         phases=[SPE, TAP],
         races=TRI,
     ),
@@ -661,16 +808,23 @@ SWIM = [
         "open",
         "Eau libre : repérage",
         reps(4, 100, "m", "steady", 15, to=16, note="lève la tête toutes les 6 respirations"),
+        warm=warm_fifties,
+        drills=drill("crawl tête hors de l'eau"),
         phases=[SPE],
         races=TRI,
     ),
-    swim(
-        "test-400",
+    Entry(
+        "swim-test-400",
+        Role.SWIM,
         "Test : 400 m et 200 m",
-        reps(4, 50, "m", "steady", 15),
-        effort(400, "fast", "m", note="à fond régulier, chrono à noter"),
-        effort(300, "easy", "m", note="récupération"),
-        effort(200, "fast", "m", note="à fond régulier, chrono à noter"),
+        [
+            effort(300, "easy", "m", to=400),
+            reps(4, 50, "m", "steady", 15),
+            effort(400, "fast", "m", note="à fond régulier, chrono à noter"),
+            effort(300, "easy", "m", note="récupération"),
+            effort(200, "fast", "m", note="à fond régulier, chrono à noter"),
+            effort(100, "easy", "m", to=200),
+        ],
         usage="manual",
     ),
 ]

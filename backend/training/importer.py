@@ -45,7 +45,8 @@ WORDS: dict[str, list[tuple[str, str]]] = {
         (r"\bendurance\b|\bef\b|\bi2\b|\bz2\b", "endurance"),
     ],
     Sport.SWIM: [
-        (r"[ée]duc\w*|technique|rattrap\w*|poings|battements?|\bplanche\b", "drill"),
+        (r"[ée]duc\w*|technique|rattrap\w*|poings", "drill"),
+        (r"battements?|\bplanche\b", "kick"),
         (r"\bpull\w*|plaq\w*", "pull"),
         (r"\bcss\b|\bseuil\b|soutenu", "threshold"),
         (r"\bsprints?\b|\bmax\b|[àa] fond", "sprint"),
@@ -461,6 +462,8 @@ def _note(text: str, sport: str, zone: str) -> str:
     patterns = [pattern for pattern, key in WORDS[sport] if key == zone]
     if zone == "drill":
         patterns = [r"[ée]duc\w*|technique"]
+    if zone == "kick":
+        patterns = [r"battements?"]
     rest = text
     for pattern in [*patterns, EASY, r"sortie longue|\bsl\b|\blong(?:ue)?\b"]:
         rest = re.sub(pattern, " ", rest, flags=re.IGNORECASE)

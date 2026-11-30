@@ -6,6 +6,7 @@ import pytest
 
 from config.api import api
 from config.testing import LoggedInClient
+from training import blocks as blocks_lib
 from training import catalog
 from training.models import Phase, Plan, Session, Sport, Template, Week
 
@@ -311,3 +312,46 @@ def test_plan_sessions_keep_where_they_come_from():
     rows = Session.objects.exclude(sport=Sport.RECOVERY)
     assert all(s.blocks for s in rows)
     assert rows.exclude(template_key="").count() > 40
+
+
+# --- Natation d'origine -----------------------------------------------------------------
+
+SIMPLE_SWIMS = {"swim-end-continuous", "swim-open"}
+THEMES = {
+    "tech": {"drill"},
+    "end": {"steady"},
+    "force": {"pull"},
+    "css": {"threshold"},
+    "fast": {"fast", "sprint"},
+}
+SWIMS = [e for e in catalog.SWIM if e.key != "swim-test-400"]
+
+
+def swim_parts(entry, blocks):
+    """Échauffement, éducatifs, pré-série, corps, retour au calme : l'ordre fixé par `swim()`."""
+    first = next(i for i, b in enumerate(entry.blocks) if b.zone == "drill")
+    body = first + 1 + (entry.key not in SIMPLE_SWIMS)
+    cuts = [0, first, first + 1, body, len(blocks) - 1, len(blocks)]
+    return [blocks[a:b] for a, b in zip(cuts, cuts[1:], strict=False)]
+
+
+@pytest.mark.parametrize("entry", SWIMS, ids=lambda e: e.key)
+def test_an_origin_swim_is_a_whole_session_at_any_length(entry):
+    for minutes in range(30, 91, 5):
+        fitted = blocks_lib.fit(entry.blocks, entry.role, minutes)
+        assert blocks_lib.total_minutes(fitted, entry.role) <= minutes
+        assert all(blocks_lib.swim_meters([b], 0) % 50 == 0 for b in fitted), "mauvais côté"
+        meters = [blocks_lib.swim_meters(p, 0) for p in swim_parts(entry, fitted)]
+        warm, drills, before, body, out = (m / sum(meters) for m in meters)
+        assert 0.12 <= warm <= 0.25 and out <= 0.12, (minutes, meters)
+        if entry.key not in SIMPLE_SWIMS:
+            assert 0.07 <= drills <= 0.15 and 0.07 <= before <= 0.15, (minutes, meters)
+            assert 0.42 <= body <= 0.60, (minutes, meters)
+
+
+@pytest.mark.parametrize("entry", SWIMS, ids=lambda e: e.key)
+def test_an_origin_swim_keeps_its_theme(entry):
+    """Les éducatifs et la pré-série ne prennent pas le pas sur ce que le titre annonce."""
+    expected = THEMES.get(entry.key.split("-")[1])
+    if expected:
+        assert blocks_lib.focus(entry.blocks, entry.role) in expected

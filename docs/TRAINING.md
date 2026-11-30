@@ -77,6 +77,13 @@ séance est une suite de blocs, la même chose pour les trois sports et le renfo
   à partir de 8 min d'effort dur (la moitié du temps à allure modérée à pied compte aussi). Une
   natation n'est jamais dure : c'est la fatigue des jambes qu'on espace. La difficulté peut être
   imposée à la main.
+- **Natation** : une séance d'origine a un thème et cinq parties, échauffement (15 à 25 %),
+  éducatifs choisis pour le thème, pré-série (battements, pull ou progressif), corps (45 à 60 %)
+  et retour au calme. Toutes tiennent dans 30 min à l'allure par défaut. Exceptions : la nage
+  continue et l'eau libre, sans pré-série, et la séance test. Le dos et la brasse sont proposés
+  en consigne, jamais imposés. Trame inspirée de
+  [vvanat.fr](https://vvanat.fr/blog/analyser-une-seance-de-natation/) et d'extraits de
+  220 Triathlon et Triathlete ; détail des séries non relu par un entraîneur.
 - **Intensité** : en ressenti, ou en allure si le repère du sport est connu (10 km, 400 m nage
   libre, FTP ; « Mes repères »). Trois séances « Test » servent à les trouver.
 - **Usage** : proposée dans les plans, à choisir à la main, ou désactivée. Une favorite compte

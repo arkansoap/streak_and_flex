@@ -77,6 +77,7 @@ ZONES: dict[str, dict[str, Zone]] = {
     Sport.SWIM: {
         "easy": Zone("souple", "facile", 0, 1.22),
         "drill": Zone("en éducatifs", "facile, attention au geste", 0, 1.40),
+        "kick": Zone("en battements", "facile, jambes", 0, 1.75),
         "steady": Zone("régulier", "modéré, tenable longtemps", 1, 1.12),
         "pull": Zone("en pull", "modéré, bras", 1, 1.14),
         "threshold": Zone("au seuil", "soutenu", 1, 1.06),
@@ -130,7 +131,7 @@ class References:
                     low, high = self.run_10k / 10 * 1.25, self.run_10k / 10 * 1.35
                     return f"{format_pace(low)} à {format_pace(high)}/km"
                 return f"{format_pace(self.run_pace(zone))}/km"
-        if sport == Sport.SWIM and self.swim_400 and zone not in ("drill", "sprint"):
+        if sport == Sport.SWIM and self.swim_400 and zone not in ("drill", "kick", "sprint"):
             return f"{format_pace(self.swim_pace(zone))}/100 m"
         if sport == Sport.BIKE and self.ftp and item.watts:
             low, high = (round(self.ftp * p / 500) * 5 for p in item.watts)

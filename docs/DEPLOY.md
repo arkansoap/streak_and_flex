@@ -25,10 +25,11 @@ GOOGLE_CLIENT_ID=...        # facultatif, voir docs/AGENDA.md
 GOOGLE_CLIENT_SECRET=...
 ```
 
-Relancer `scripts/deploy.sh` : il demande un identifiant et un mot de passe pour l'accès web
+Relancer `scripts/deploy.sh` : il demande un identifiant et un mot de passe pour `/admin/`
 (`docker/htpasswd`, hors git), construit les images, migre, démarre, vérifie `/api/health`.
 
-Compte admin Django (optionnel, pour `/admin/`) :
+Puis créer le compte avec lequel se connecter à l'app (12 caractères au moins pour le mot de
+passe). Tant qu'il n'existe pas, l'app reste fermée :
 
 ```bash
 docker compose -f docker-compose.prod.yml exec backend python manage.py createsuperuser
@@ -90,11 +91,17 @@ docker compose -f docker-compose.prod.yml exec backend python manage.py shell
 
 ## Sécurité, en l'état
 
-- Mot de passe HTTP basique sur tout le site (nginx), sauf `/api/health`.
+- Écran de connexion dans l'app ; toute l'API exige une session, sauf `/api/health`, `/api/auth/me`
+  et `/api/auth/login`. Les fichiers de l'interface sont publics et ne contiennent aucune donnée.
+- Session de 180 jours, prolongée à chaque ouverture de l'app. Cookie `HttpOnly`, `Secure`, `Lax`.
+- Cinq essais ratés depuis une adresse : un quart d'heure d'attente pour cette adresse. L'adresse
+  est l'avant-dernière de `X-Forwarded-For` : il faut exactement un reverse proxy devant le conteneur.
+- Téléphone perdu ou mot de passe à changer : `manage.py changepassword <identifiant>` ferme toutes
+  les sessions ouvertes.
+- `/admin/` garde en plus un mot de passe HTTP basique (nginx, `docker/htpasswd`).
 - `DJANGO_DEBUG=0`, `SECRET_KEY` générée, cookies `Secure` derrière HTTPS.
 - Postgres n'est pas exposé hors du réseau Docker.
-- Pas de compte utilisateur applicatif : si l'outil doit servir à plusieurs personnes,
-  ajouter une authentification Django avant.
+- Les données ne sont pas séparées par compte : tout compte Django actif voit tout.
 
 ## Tester la stack prod en local
 
@@ -102,6 +109,7 @@ docker compose -f docker-compose.prod.yml exec backend python manage.py shell
 printf 'test:%s\n' "$(openssl passwd -apr1 test)" > docker/htpasswd
 docker compose -f docker-compose.prod.yml -p streak_prod up -d --build
 docker compose -f docker-compose.prod.yml -p streak_prod exec backend python manage.py migrate
-curl -u test:test localhost:8020/api/streaks
+docker compose -f docker-compose.prod.yml -p streak_prod exec backend python manage.py createsuperuser
+curl -i localhost:8020/api/streaks      # 401 attendu ; l'interface s'ouvre sur l'écran de connexion
 docker compose -f docker-compose.prod.yml -p streak_prod down -v   # nettoyage
 ```

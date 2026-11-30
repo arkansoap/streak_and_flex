@@ -6,6 +6,12 @@
  * préviennent quand on se trompe de champ. Si le backend change, on change ici.
  */
 
+/** État de la connexion (backend/accounts/schemas.py). `username` est vide si non connecté. */
+export interface Me {
+  authenticated: boolean;
+  username: string;
+}
+
 export type Period = "day" | "week";
 
 /** Les trois niveaux, ordonnés : 3 = objectif réel, 1 = minimum. */

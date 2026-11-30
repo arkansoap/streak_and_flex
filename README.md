@@ -78,4 +78,4 @@ conventions : [docs/DEV.md](docs/DEV.md).
 
 - Page **Flex** : journal des réussites / projets à montrer.
 - Jours de repos planifiés et « gel » de streak.
-- Authentification applicative si l'outil s'ouvre à plus d'une personne (aujourd'hui : mot de passe nginx en prod).
+- Données séparées par compte si l'outil s'ouvre à plus d'une personne (aujourd'hui tous les comptes voient les mêmes).

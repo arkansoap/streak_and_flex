@@ -10,11 +10,15 @@
  *
  * La barre ne porte que des destinations (cinq au plus pour tenir sur un téléphone) ;
  * les actions de création (« + Nouveau ») sont dans l'en-tête de leur page.
+ * Le pied de page porte le compte connecté et la déconnexion : rare, donc hors de portée
+ * d'un geste accidentel dans la barre.
+ *
  * `end: true` sur l'accueil : sans lui, « / » serait actif sur toutes les pages.
  */
 
 import { Link, NavLink, Outlet } from "react-router-dom";
 
+import { useLogout, useMe } from "../hooks/useAuth";
 import { useAutoSync } from "../hooks/useAutoSync";
 
 const LINKS = [
@@ -33,6 +37,8 @@ export function Layout() {
   // Monté ici, donc une seule fois et sur toutes les pages : la synchronisation avec Google
   // tourne tant que l'app est ouverte, quelle que soit la page affichée.
   const { syncing, failed } = useAutoSync();
+  const me = useMe();
+  const logout = useLogout();
   return (
     <>
       <header className="topbar">
@@ -62,6 +68,13 @@ export function Layout() {
       </header>
       <main className="container">
         <Outlet />
+        <footer className="account small muted">
+          <span>Connecté : {me.data?.username}</span>
+          <button className="btn" onClick={() => logout.mutate()} disabled={logout.isPending}>
+            Se déconnecter
+          </button>
+          {logout.isError && <span className="error">La déconnexion n'a pas abouti.</span>}
+        </footer>
       </main>
     </>
   );

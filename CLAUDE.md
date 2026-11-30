@@ -53,6 +53,10 @@ si uv se plaint d'un venv étranger.
   par le front (`hooks/useAutoSync.ts`), bouton Synchroniser conservé pour la forcer ; toute
   synchronisation passe par `agenda.services.sync_all` (verrou : une à la fois). Client REST
   maison dans `agenda/google.py`, testé avec `httpx.MockTransport` ; pas de SDK Google.
+- Connexion (`backend/accounts/`) : API fermée par défaut (`auth=SessionAuth()` dans
+  `config/api.py`), une route ouverte le dit avec `auth=None` et s'ajoute à `OPEN_ROUTES` du test.
+  Tests d'un domaine : `config.testing.LoggedInClient`. Côté front, `RequireAuth` garde toutes
+  les pages ; une 401 ramène à l'écran de connexion (ne jamais s'en servir pour autre chose).
 - Clés React Query : toutes dans `frontend/src/hooks/keys.ts` (les fichiers de hooks ne
   s'importent pas entre eux pour une clé).
 

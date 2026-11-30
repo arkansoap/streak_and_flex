@@ -19,8 +19,11 @@ scripts/dev.sh         # tout démarre ; Ctrl+C arrête Django et Vite, la base 
 |---|---|
 | Interface | http://localhost:5180 |
 | API (doc interactive) | http://localhost:8010/api/docs |
-| Admin Django | http://localhost:8010/admin/ (`uv run python manage.py createsuperuser` d'abord) |
+| Admin Django | http://localhost:8010/admin/ (compte `dev` / `dev`) |
 | Postgres | `localhost:5444`, base/utilisateur/mot de passe `streak` |
+
+`scripts/dev.sh` crée le compte `dev` / `dev` si la base n'en a aucun : c'est celui de l'écran de
+connexion en local.
 
 À la main, l'équivalent :
 
@@ -55,6 +58,7 @@ npx tsc -b                         # type-check seul
 streak_and_flex/
 ├── backend/
 │   ├── config/            # settings, urls, api.py (NinjaAPI racine)
+│   ├── accounts/          # connexion : services.py (limite d'essais, session longue), api.py (/auth), tests/
 │   ├── agenda/            # Google Agenda : google.py (client REST), services.py (sync), api.py
 │   ├── contracts/         # contrats : models.py, services.py (règles), schemas.py, api.py, tests/
 │   ├── tasks/             # todo : models.py, services.py (règles), google_sync.py (Google Tasks), api.py, tests/
@@ -69,10 +73,10 @@ streak_and_flex/
 │   └── pyproject.toml
 ├── frontend/
 │   ├── src/
-│   │   ├── api/           # types.ts (miroir des schémas), client.ts (fetch), streaks.ts, contracts.ts, tasks.ts, agenda.ts
-│   │   ├── hooks/         # keys.ts (clés du cache), useStreaks.ts, useContracts.ts, useTasks.ts, useAgenda.ts, useAutoSync.ts : React Query
+│   │   ├── api/           # types.ts (miroir des schémas), client.ts (fetch), streaks.ts, contracts.ts, tasks.ts, agenda.ts, auth.ts
+│   │   ├── hooks/         # keys.ts (clés du cache), useStreaks.ts, useContracts.ts, useTasks.ts, useAgenda.ts, useAutoSync.ts, useAuth.ts : React Query
 │   │   ├── lib/           # dates, niveaux, statut, calendriers masqués : fonctions pures
-│   │   ├── components/    # StreakCard, LevelPicker, Heatmap, StatTile, EventList, Contract*, TaskRow, Layout
+│   │   ├── components/    # StreakCard, LevelPicker, Heatmap, StatTile, EventList, Contract*, TaskRow, Layout, RequireAuth
 │   │   ├── pages/         # TodayPage (accueil), TasksPages (onglet Tâches : liste, matrice), AgendaPage (sa vue Agenda), Contracts*, Streaks*
 │   │   ├── App.tsx        # routes
 │   │   ├── main.tsx       # providers

@@ -13,6 +13,7 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { Layout } from "./components/Layout";
+import { RequireAuth } from "./components/RequireAuth";
 import { AgendaPage } from "./pages/AgendaPage";
 import { ContractDetailPage } from "./pages/ContractDetailPage";
 import { ContractFormPage } from "./pages/ContractFormPage";
@@ -26,7 +27,14 @@ import { TodayPage } from "./pages/TodayPage";
 export function App() {
   return (
     <Routes>
-      <Route element={<Layout />}>
+      {/* Tout est derrière la garde : `Layout` et ses requêtes n'existent qu'une fois connecté. */}
+      <Route
+        element={
+          <RequireAuth>
+            <Layout />
+          </RequireAuth>
+        }
+      >
         <Route index element={<TodayPage />} />
         <Route path="contrats" element={<ContractsPage />} />
         <Route path="contrats/archives" element={<ContractsPage archived />} />

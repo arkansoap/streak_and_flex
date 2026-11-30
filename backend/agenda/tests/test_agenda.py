@@ -5,15 +5,15 @@ from datetime import date, time, timedelta
 import httpx
 import pytest
 from django.utils import timezone
-from ninja.testing import TestClient
 
 from agenda import google, services
 from agenda.models import GoogleAccount
 from config.api import api
+from config.testing import LoggedInClient
 from streaks.models import Period, Streak
 
 MONDAY = date(2026, 11, 16)
-client = TestClient(api)
+client = LoggedInClient(api)
 
 
 def make_streak(**kwargs) -> Streak:

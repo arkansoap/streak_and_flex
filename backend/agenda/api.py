@@ -8,7 +8,7 @@ callback forgé.
 
 Quand Google n'accepte plus le jeton de rafraîchissement, `/agenda/*` répond 409 et
 `/google/status` porte `reconnect_required` : le front propose alors de se reconnecter.
-(Pas de 401 : derrière le nginx de prod il rouvrirait la fenêtre de mot de passe.)
+(Pas de 401 : il veut dire « plus de session dans l'app » et ramènerait à l'écran de connexion.)
 """
 
 import secrets

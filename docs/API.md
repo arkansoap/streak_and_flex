@@ -1,7 +1,10 @@
 # API
 
 Base : `/api`. Doc interactive générée : `/api/docs` (OpenAPI : `/api/openapi.json`).
-Pas d'authentification applicative en v1 ; en prod, nginx protège tout par mot de passe.
+Toutes les routes exigent une session (cookie `sessionid`), sauf `/health`, `/auth/me` et
+`/auth/login` ; sans session : `401 {"detail": "Connexion requise."}`. Les écritures exigent en
+plus l'en-tête `X-CSRFToken` (valeur du cookie `csrftoken`, posé par `/auth/me`), sinon 403. La
+doc interactive est réservée au compte administrateur.
 
 Erreurs : `400 {"detail": "message"}` (règle métier ou validation), `404 {"detail": "Not Found"}`.
 
@@ -9,7 +12,10 @@ Erreurs : `400 {"detail": "message"}` (règle métier ou validation), `404 {"det
 
 | Méthode | Route | Corps | Réponse | Rôle |
 |---|---|---|---|---|
-| GET | `/health` | | `{"status":"ok"}` | Supervision (ouverte sans mot de passe) |
+| GET | `/health` | | `{"status":"ok"}` | Supervision (ouverte sans connexion) |
+| GET | `/auth/me` | | `{"authenticated", "username"}` | Ouverte. État de la connexion ; pose le cookie CSRF et prolonge la session |
+| POST | `/auth/login` | `{"username", "password"}` | comme `/auth/me` | Ouverte. 400 identifiants faux, 429 trop d'essais ratés depuis cette adresse |
+| POST | `/auth/logout` | | `204` | Ferme la session |
 | GET | `/streaks?archived=false` | | `StreakOut[]` | Liste avec stats |
 | POST | `/streaks` | `StreakIn` | `201 StreakOut` | Création (`start_date` = aujourd'hui si absent) |
 | GET | `/streaks/{id}` | | `StreakOut` | Détail |

@@ -3,12 +3,20 @@ Point d'entrée de l'API (django-ninja).
 
 Une seule instance `NinjaAPI`, un router par app. La doc interactive OpenAPI
 est servie sur /api/docs. Les erreurs métier remontent en `{"detail": "..."}`.
+
+L'API est fermée par défaut : `auth=SessionAuth()` s'applique à toutes les routes, une
+nouvelle route est donc protégée sans rien faire. Les exceptions le disent (`auth=None`).
+La documentation, qui décrit toute l'API, est réservée au compte administrateur.
 """
 
+from django.contrib.admin.views.decorators import staff_member_required
 from django.http import HttpRequest
 from ninja import NinjaAPI
+from ninja.errors import AuthenticationError
 from ninja.errors import ValidationError as NinjaValidationError
+from ninja.security import SessionAuth
 
+from accounts.api import router as auth_router
 from agenda.api import agenda_router, google_router
 from contracts.api import router as contracts_router
 from contracts.services import ContractError
@@ -21,13 +29,22 @@ api = NinjaAPI(
     title="Streak & Flex API",
     version="1",
     description="Suivi de streaks et de projets persos.",
+    auth=SessionAuth(),
+    docs_decorator=staff_member_required,
 )
 
+api.add_router("/auth", auth_router, tags=["auth"])
 api.add_router("/streaks", streaks_router, tags=["streaks"])
 api.add_router("/contracts", contracts_router, tags=["contracts"])
 api.add_router("/tasks", tasks_router, tags=["tasks"])
 api.add_router("/google", google_router, tags=["google"])
 api.add_router("/agenda", agenda_router, tags=["agenda"])
+
+
+@api.exception_handler(AuthenticationError)
+def on_authentication_error(request: HttpRequest, exc: AuthenticationError):
+    """Pas de session, ou session expirée → 401 : le front affiche l'écran de connexion."""
+    return api.create_response(request, {"detail": "Connexion requise."}, status=401)
 
 
 @api.exception_handler(StreakError)
@@ -47,7 +64,7 @@ def on_contract_error(request: HttpRequest, exc: ContractError):
     return api.create_response(request, {"detail": str(exc)}, status=400)
 
 
-@api.get("/health", tags=["meta"], summary="Vérifie que l'API répond")
+@api.get("/health", auth=None, tags=["meta"], summary="Vérifie que l'API répond")
 def health(request: HttpRequest):
     return {"status": "ok"}
 

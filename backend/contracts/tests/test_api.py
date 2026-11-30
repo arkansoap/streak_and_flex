@@ -3,13 +3,13 @@
 from datetime import timedelta
 
 import pytest
-from ninja.testing import TestClient
 
 from config.api import api
+from config.testing import LoggedInClient
 from contracts import services
 from contracts.models import Attempt
 
-client = TestClient(api)
+client = LoggedInClient(api)
 
 STREAK = {
     "name": "Course",

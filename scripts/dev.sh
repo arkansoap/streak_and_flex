@@ -14,6 +14,8 @@ export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 unset VIRTUAL_ENV
 
 (cd backend && uv sync -q && uv run python manage.py migrate --noinput)
+# Compte local dev / dev, seulement si la base n'a aucun compte.
+(cd backend && uv run python manage.py shell -v0 -c "from django.contrib.auth.models import User; User.objects.exists() or User.objects.create_superuser('dev', password='dev')")
 [[ -d frontend/node_modules ]] || (cd frontend && npm install)
 
 trap 'kill 0' EXIT INT TERM
@@ -21,5 +23,6 @@ trap 'kill 0' EXIT INT TERM
 (cd frontend && npm run dev) &
 echo
 echo "  Front : http://localhost:5180   API : http://localhost:8010/api/docs   Admin : http://localhost:8010/admin/"
+echo "  Compte local : dev / dev (créé si la base n'en avait aucun)"
 echo
 wait

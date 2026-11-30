@@ -30,7 +30,7 @@ if [[ ! -f .env ]]; then
 fi
 
 if [[ ! -f docker/htpasswd ]]; then
-  read -rp "Identifiant pour l'accès web : " user
+  read -rp "Identifiant pour l'accès à /admin/ : " user
   read -rsp "Mot de passe : " pass; echo
   mkdir -p docker
   printf '%s:%s\n' "$user" "$(openssl passwd -apr1 "$pass")" > docker/htpasswd
@@ -65,6 +65,12 @@ for i in $(seq 1 15); do
   if curl -fsS "http://localhost:${port}/api/health" >/dev/null 2>&1; then
     printf '\033[1;32m✔ En ligne sur http://localhost:%s\033[0m\n' "$port"
     $COMPOSE ps
+    # Sans compte l'app reste fermée : on ne peut pas s'y connecter. Le mot de passe se saisit
+    # à la main, il ne passe ni par un fichier ni par ce script.
+    if ! $COMPOSE exec -T backend python manage.py shell -v0 -c "import sys; from django.contrib.auth.models import User; sys.exit(not User.objects.filter(is_active=True).exists())"; then
+      printf '\n\033[1;33m! Aucun compte : crée le tien pour pouvoir te connecter :\033[0m\n'
+      printf '  %s exec backend python manage.py createsuperuser\n' "$COMPOSE"
+    fi
     exit 0
   fi
   sleep 2

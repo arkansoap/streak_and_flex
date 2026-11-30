@@ -111,6 +111,6 @@ Causes possibles côté Google :
 ## Sécurité
 
 Les jetons Google sont en base, en clair : la base n'est accessible que depuis le réseau
-Docker, et l'app est derrière le mot de passe nginx en prod. Le `state` OAuth en session
+Docker, et l'app exige une connexion. Le `state` OAuth en session
 empêche un retour forgé. « Déconnecter » oublie les jetons mais ne révoque pas l'accès
 côté Google : pour cela, https://myaccount.google.com/permissions.

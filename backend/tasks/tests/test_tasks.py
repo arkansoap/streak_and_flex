@@ -5,12 +5,12 @@ from datetime import date, timedelta
 import httpx
 import pytest
 from django.utils import timezone
-from ninja.testing import TestClient
 
 from agenda import google
 from agenda import services as agenda_services
 from agenda.models import TASKS_SCOPE, GoogleAccount
 from config.api import api
+from config.testing import LoggedInClient
 from contracts import services as contract_services
 from contracts.models import Kind
 from tasks import services
@@ -19,7 +19,7 @@ from tasks.models import Task
 from tasks.services import TaskError
 
 D0 = date(2026, 11, 16)
-client = TestClient(api)
+client = LoggedInClient(api)
 
 
 def make(title="Acheter des chaussures", **over) -> Task:

@@ -3,13 +3,13 @@
 from datetime import timedelta
 
 import pytest
-from ninja.testing import TestClient
 
 from config.api import api
+from config.testing import LoggedInClient
 from streaks import services
 from streaks.models import Streak
 
-client = TestClient(api)
+client = LoggedInClient(api)
 
 PAYLOAD = {
     "name": "Projet perso",

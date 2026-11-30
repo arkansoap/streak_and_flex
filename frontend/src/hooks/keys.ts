@@ -8,6 +8,11 @@
  * clés ici évite que les fichiers de hooks s'importent les uns les autres en rond.
  */
 
+export const authKeys = {
+  /** Qui est connecté : lue par toute l'app (components/RequireAuth.tsx). */
+  me: ["auth", "me"] as const,
+};
+
 export const streakKeys = {
   all: ["streaks"] as const,
   list: (archived: boolean) => ["streaks", "list", archived] as const,

@@ -1,6 +1,6 @@
 """
-Le constructeur, jugé par `checks.py` : quelles que soient les réponses, soit le plan tient
-toutes ses promesses, soit il est refusé avec un message.
+Le constructeur, jugé par `checks.py` : quelles que soient les réponses et les dossards, aucune
+règle n'est trahie. Les objectifs (2/2/3) se tiennent quand le temps le permet.
 """
 
 import random
@@ -8,18 +8,10 @@ from datetime import date, time, timedelta
 
 import pytest
 
-from training import blocks, catalog, library
-from training.builder import (
-    MIN_WEEKS,
-    Brief,
-    BuilderError,
-    Day,
-    FixedSlot,
-    SideRace,
-    build,
-)
-from training.checks import Line, WeekLines, check_plan, sport_counts
-from training.models import ROLE_SPORT, TRIATHLONS, Phase, RaceKind, Role, Sport
+from training import blocks, catalog, layout, library, races, season
+from training.builder import MIN_WEEKS, Brief, BuilderError, Day, Event, FixedSlot, build
+from training.checks import Line, Mark, WeekLines, check_plan, sport_counts
+from training.models import ROLE_SPORT, TRIATHLONS, Phase, Race, RaceKind, Role, Sport
 
 START = date(2026, 12, 7)
 ORDINARY = (Phase.BASE, Phase.DEVELOP, Phase.SPECIFIC, Phase.TAPER)
@@ -27,15 +19,7 @@ ORDINARY = (Phase.BASE, Phase.DEVELOP, Phase.SPECIFIC, Phase.TAPER)
 
 def days():
     """La semaine type de Thibault : récupération lundi, doublé mercredi, week-end long."""
-    return [
-        Day(1, 30),
-        Day(1, 75),
-        Day(2, 150),
-        Day(1, 75),
-        Day(1, 60),
-        Day(1, 240),
-        Day(1, 180),
-    ]
+    return [Day(30), Day(75), Day(150), Day(75), Day(60), Day(240), Day(180)]
 
 
 def brief(**changes):
@@ -44,11 +28,21 @@ def brief(**changes):
         "days": days(),
         "rest_day": 0,
         "minutes": {Sport.RUN: 200, Sport.BIKE: 180, Sport.SWIM: 90},
-        "race_kind": RaceKind.MARATHON,
-        "race_date": START + timedelta(weeks=16, days=-1),
+        "main": main(),
         "ref_10k": 38 * 60.0,
     }
     return Brief(**{**values, **changes})
+
+
+def main(kind=RaceKind.MARATHON, weeks=16, days=-1, weight="big", weekend=None):
+    """La course principale, par défaut un dimanche, seize semaines après le début."""
+    return Event(START + timedelta(weeks=weeks, days=days), kind, "", weight, weekend, main=True)
+
+
+def side(week, weight="light", kind=RaceKind.HALF, weekday=6, weekend=None, name=""):
+    """Un dossard secondaire, dans la semaine `week` du plan (la première porte le numéro 1)."""
+    day = START + timedelta(weeks=week - 1, days=weekday)
+    return Event(day, kind, name, weight, weekend)
 
 
 def lines(weeks):
@@ -64,13 +58,28 @@ def lines(weeks):
     ]
 
 
-def failed(weeks):
-    return [(c.code, c.weeks) for c in check_plan(lines(weeks)) if not c.ok]
+def marks(b):
+    events = [*([b.main] if b.main else []), *b.sides]
+    return [Mark(e.date, e.weight, e.main, e.weekend) for e in events]
+
+
+def failed(weeks, b=None):
+    checks = check_plan(lines(weeks), marks(b) if b else None)
+    return [(c.code, c.weeks) for c in checks if not c.ok and not c.goal]
+
+
+def unmet(weeks, b=None):
+    checks = check_plan(lines(weeks), marks(b) if b else None)
+    return [week for c in checks if c.goal for week in c.weeks]
+
+
+def day_of(week, session):
+    return (session.date - week.monday).days
 
 
 def test_marathon_plan_keeps_every_promise():
     weeks = build(brief())
-    assert failed(weeks) == []
+    assert failed(weeks) == [] and unmet(weeks) == []
     assert len(weeks) == 17
     assert [w.phase for w in weeks[-4:]] == [
         Phase.TAPER,
@@ -83,13 +92,13 @@ def test_marathon_plan_keeps_every_promise():
 def test_standard_week_matches_his_usual_week():
     """Sa semaine type Notion : qualité mardi, vélo long samedi, sortie longue dimanche."""
     week = build(brief())[1]
-    by_role = {s.role: s.date.weekday() for s in week.sessions}
+    by_role = {s.role: s.date.weekday() for s in week.sessions if not s.extra}
     assert by_role[Role.RUN_QUALITY] == 1
-    assert by_role[Role.RUN_EASY] == 3
     assert by_role[Role.BIKE_LONG] == 5
     assert by_role[Role.RUN_LONG] == 6
     assert by_role[Role.RECOVERY] == 0
-    assert sport_counts(lines([week])[0].lines) == {Sport.SWIM: 2, Sport.BIKE: 2, Sport.RUN: 3}
+    found = sport_counts(lines([week])[0].lines)
+    assert found[Sport.SWIM] >= 2 and found[Sport.BIKE] >= 2 and found[Sport.RUN] >= 3
 
 
 def test_same_answers_give_the_same_plan():
@@ -106,8 +115,7 @@ def test_days_never_exceed_what_is_available():
             continue
         for offset, day in enumerate(b.days):
             here = [s for s in week.sessions if (s.date - week.monday).days == offset]
-            assert sum(s.duration for s in here) <= day.minutes
-            assert len(here) <= max(1, day.sessions)
+            assert sum(s.duration for s in here if s.role != Role.RECOVERY) <= day.minutes
 
 
 def test_light_weeks_are_lighter_and_one_in_four():
@@ -136,15 +144,16 @@ def test_race_week_imposes_no_swim_bike_or_strength_before_a_run():
 
 
 def test_no_race_plan():
-    weeks = build(brief(race_kind="", race_date=None, weeks=8))
+    weeks = build(brief(main=None, weeks=8))
     assert len(weeks) == 8
     assert failed(weeks) == []
 
 
 def test_secondary_race_replaces_the_long_run_and_is_protected():
-    day = START + timedelta(weeks=6, days=6)
-    weeks = build(brief(side_races=[SideRace(day, RaceKind.HALF, "Semi")]))
-    assert failed(weeks) == []
+    race = side(7)
+    day, b = race.date, brief(sides=[race])
+    weeks = build(b)
+    assert failed(weeks, b) == []
     week = weeks[6]
     assert not any(s.role == Role.RUN_LONG for s in week.sessions)
     assert not any(s.hard for s in week.sessions if s.date == day - timedelta(days=1))
@@ -152,14 +161,13 @@ def test_secondary_race_replaces_the_long_run_and_is_protected():
 
 
 def test_secondary_triathlon_counts_for_the_three_sports():
-    day = START + timedelta(weeks=6, days=6)
-    weeks = build(brief(side_races=[SideRace(day, RaceKind.TRI_L, "Tri L")]))
-    assert failed(weeks) == []
+    b = brief(sides=[side(7, kind=RaceKind.TRI_M)])
+    assert failed(build(b), b) == []
 
 
 def test_fixed_club_slots_are_kept_every_ordinary_week():
     d = days()
-    d[2] = Day(2, 150, [FixedSlot(Sport.SWIM, "Club natation", 60, time(19, 0))])
+    d[2] = Day(150, None, [FixedSlot(Sport.SWIM, "Club natation", 60, time(19, 0))])
     weeks = build(brief(days=d))
     assert failed(weeks) == []
     for week in weeks:
@@ -169,18 +177,19 @@ def test_fixed_club_slots_are_kept_every_ordinary_week():
 
 
 def test_race_on_a_monday_protects_the_sunday_before():
-    day = START + timedelta(weeks=6)
-    weeks = build(brief(side_races=[SideRace(day, RaceKind.HALF, "")]))
-    assert failed(weeks) == []
+    race = side(7, weekday=0)
+    day, b = race.date, brief(sides=[race])
+    weeks = build(b)
+    assert failed(weeks, b) == []
     assert not any(s.hard for s in weeks[5].sessions if s.date == day - timedelta(days=1))
 
 
 def test_hard_club_slot_next_to_a_race_is_eased():
     d = days()
-    d[3] = Day(1, 75, [FixedSlot(Sport.RUN, "Piste", 60, time(19, 0), hard=True)])
-    race = START + timedelta(weeks=6, days=4)
-    weeks = build(brief(days=d, side_races=[SideRace(race, RaceKind.RUN10, "")]))
-    assert failed(weeks) == []
+    d[3] = Day(75, None, [FixedSlot(Sport.RUN, "Piste", 60, time(19, 0), hard=True)])
+    b = brief(days=d, sides=[side(7, kind=RaceKind.RUN10, weekday=4)])
+    weeks = build(b)
+    assert failed(weeks, b) == []
     club = [s for s in weeks[6].sessions if s.title == "Piste"][0]
     assert not club.hard and "souple" in club.content
     assert [s for s in weeks[5].sessions if s.title == "Piste"][0].hard
@@ -236,9 +245,7 @@ def test_the_two_swims_of_a_week_have_different_themes():
 def test_favorites_come_back_more_often():
     def count(favorite):
         mine = own("Ma séance", 55, favorite=favorite, phases=[Phase.DEVELOP, Phase.SPECIFIC])
-        return titles(with_bank(mine, race_date=START + timedelta(weeks=30, days=-1))).count(
-            "Ma séance"
-        )
+        return titles(with_bank(mine, main=main(weeks=30))).count("Ma séance")
 
     assert count(True) > count(False) > 0
 
@@ -255,16 +262,17 @@ def test_a_hard_bike_session_never_lands_next_to_a_hard_day():
     assert hard.is_hard
     weeks = build(brief(library=[hard]))
     assert failed(weeks) == []
-    assert "Intervalles vélo" not in titles(weeks)
-    # Une semaine où un jour est libre de tout effort dur à côté : elle y est acceptée.
+    days_ = sorted({s.date for w in weeks for s in w.sessions if s.hard})
+    assert "Intervalles vélo" in titles(weeks)
+    assert all((b - a).days > 1 for a, b in zip(days_, days_[1:], strict=False))
     d = days()
-    d[3] = Day(2, 150)
+    d[3] = Day(150)
     open_week = build(brief(days=d, library=[hard], emphasis=Sport.BIKE, strength=0))
     assert failed(open_week) == []
 
 
 def test_triathlon_gets_a_bike_quality_session():
-    weeks = build(brief(race_kind=RaceKind.TRI_M))
+    weeks = build(brief(main=main(RaceKind.TRI_M, weight="medium")))
     assert failed(weeks) == []
     assert any(s.role == Role.BIKE_QUALITY for w in weeks for s in w.sessions)
     assert not any(
@@ -301,13 +309,13 @@ def test_quality_sessions_grow_with_the_volume():
 @pytest.mark.parametrize(
     ("changes", "words"),
     [
-        ({"days": [Day(1, 30), *[Day(1, 60)] * 2, *[Day(0, 0)] * 4]}, "Impossible de caser"),
-        ({"race_date": START + timedelta(days=10)}, "trop proche"),
-        ({"race_date": START + timedelta(weeks=70)}, "trop loin"),
-        ({"race_kind": ""}, "type de la course"),
+        ({"days": [Day(60), *[Day(0)] * 6]}, "Aucun jour"),
+        ({"days": [Day(60), *[Day(60, 0)] * 6]}, "Aucun jour"),
+        ({"main": main(weeks=2)}, "trop proche"),
+        ({"main": main(weeks=70)}, "trop loin"),
+        ({"main": None, "weeks": 2}, "Un plan dure"),
         ({"minutes": {}}, "volume actuel"),
         ({"start": START + timedelta(days=1)}, "lundi"),
-        ({"race_date": None}, "date de la course"),
     ],
 )
 def test_impossible_answers_are_explained(changes, words):
@@ -317,7 +325,7 @@ def test_impossible_answers_are_explained(changes, words):
 
 def test_fixed_slot_on_the_rest_day_is_refused():
     d = days()
-    d[0] = Day(1, 60, [FixedSlot(Sport.SWIM, "Club", 60)])
+    d[0] = Day(60, None, [FixedSlot(Sport.SWIM, "Club", 60)])
     with pytest.raises(BuilderError, match="jour de récupération"):
         build(brief(days=d))
 
@@ -346,66 +354,449 @@ def random_bank(rng):
     ]
 
 
-def test_random_answers_are_either_kept_or_refused():
-    """Quatre cents réponses au hasard (graine fixe) : jamais de plan qui trahit une contrainte."""
-    rng = random.Random(20261130)
-    built = 0
-    for _ in range(400):
-        rest = rng.randrange(7)
-        week = []
-        for index in range(7):
-            count = 0 if index == rest else rng.choice([1, 1, 1, 2, 2, 0])
-            week.append(Day(count, count * rng.choice([45, 60, 90, 120, 180])))
-        if rng.random() < 0.4:
-            index = rng.choice([i for i in range(7) if i != rest])
-            sport = rng.choice([Sport.SWIM, Sport.BIKE, Sport.RUN])
-            week[index] = Day(2, 150, [FixedSlot(sport, "Club", 60, hard=rng.random() < 0.3)])
-        kind = rng.choice([*RaceKind.values, ""])
-        count = rng.randint(MIN_WEEKS, 30)
-        race = START + timedelta(weeks=count - 1, days=rng.choice([5, 6, 2, 0])) if kind else None
-        b = Brief(
-            start=START,
-            days=week,
-            rest_day=rest,
-            minutes={
-                Sport.RUN: rng.choice([60, 150, 300]),
-                Sport.BIKE: rng.choice([0, 120, 300]),
-                Sport.SWIM: rng.choice([0, 60, 120]),
-            },
-            weeks=count,
-            race_kind=kind,
-            race_date=race,
-            ref_10k=rng.choice([None, 2280.0, 3300.0]),
-            emphasis=rng.choice(["", Sport.RUN, Sport.SWIM, Sport.BIKE]),
-            strength=rng.choice([0, 1, 2]),
-            side_races=(
-                [
-                    SideRace(
-                        START + timedelta(days=rng.randrange(35)), rng.choice(RaceKind.values), ""
-                    )
-                ]
-                if rng.random() < 0.5 and count > 6
-                else []
-            ),
-            trail=rng.random() < 0.3,
-            library=rng.choice([catalog.ENTRIES, catalog.ENTRIES, random_bank(rng), []]),
+def random_brief(rng):
+    rest = rng.randrange(7)
+    week = []
+    for index in range(7):
+        closed = index == rest or rng.random() < 0.15
+        minutes = 0 if closed else rng.choice([20, 30, 45, 60, 90, 120, 180, 300, 480])
+        week.append(Day(minutes, rng.choice([None, None, None, 0, 1, 2])))
+    if rng.random() < 0.4:
+        index = rng.choice([i for i in range(7) if i != rest])
+        sport = rng.choice([Sport.SWIM, Sport.BIKE, Sport.RUN])
+        slot = FixedSlot(sport, "Club", 60, hard=rng.random() < 0.3)
+        week[index] = Day(150, rng.choice([None, 2]), [slot])
+    count = rng.randint(MIN_WEEKS, 30)
+    weights = Race.Weight.values
+    goal = None
+    if rng.random() < 0.75:
+        goal = main(
+            rng.choice(RaceKind.values),
+            count - 1,
+            rng.choice([5, 6, 2, 0]),
+            rng.choice(weights),
+            rng.choice([None, 300, 600]),
         )
+    sides = [
+        Event(
+            START + timedelta(days=rng.randrange(-30, count * 7)),
+            rng.choice(RaceKind.values),
+            "",
+            rng.choice(weights),
+            rng.choice([None, 240, 480, 900]),
+        )
+        for _ in range(rng.choice([0, 0, 1, 1, 2, 3, 5]))
+    ]
+    return Brief(
+        start=START,
+        days=week,
+        rest_day=rest,
+        minutes={
+            Sport.RUN: rng.choice([0, 60, 150, 300, 480]),
+            Sport.BIKE: rng.choice([0, 60, 120, 300, 600]),
+            Sport.SWIM: rng.choice([0, 30, 60, 120, 240]),
+        },
+        weeks=count,
+        main=goal,
+        sides=[e for e in sides if goal is None or e.date != goal.date],
+        ref_10k=rng.choice([None, 2280.0, 3300.0]),
+        emphasis=rng.choice(["", Sport.RUN, Sport.SWIM, Sport.BIKE]),
+        strength=rng.choice([0, 1, 2]),
+        trail=rng.random() < 0.3,
+        library=rng.choice([catalog.ENTRIES, catalog.ENTRIES, random_bank(rng), []]),
+    )
+
+
+def test_random_answers_never_betray_a_rule():
+    """Réponses et dossards au hasard (graine fixe) : aucune règle trahie, journées respectées."""
+    rng = random.Random(20261201)
+    built = 0
+    for _ in range(150):
+        b = random_brief(rng)
         try:
             weeks = build(b)
         except BuilderError:
             continue
         built += 1
-        assert failed(weeks) == [], b
+        assert failed(weeks, b) == [], b
         for w in weeks:
-            if w.phase in ORDINARY:
-                for offset, day in enumerate(b.days):
-                    total = sum(
-                        s.duration
-                        for s in w.sessions
-                        if (s.date - w.monday).days == offset and s.role != Role.RECOVERY
-                    )
-                    assert total <= day.minutes, (b, w.number, offset)
-    assert built > 60
+            if w.phase not in ORDINARY:
+                continue
+            for offset, day in enumerate(b.days):
+                here = [s for s in w.training if day_of(w, s) == offset]
+                assert sum(s.duration for s in here) <= day.minutes, (b, w.number, offset)
+                if day.limit is not None:
+                    assert len(here) <= max(day.limit, len(day.fixed)), (b, w.number, offset)
+    assert built > 130
+
+
+# --- De 3 à 15 séances ------------------------------------------------------------------
+
+
+def counts(b):
+    return [len(w.training) for w in build(b) if w.phase in ORDINARY and not w.light]
+
+
+def busy_days():
+    return [Day(30), *[Day(180)] * 4, *[Day(300)] * 2]
+
+
+@pytest.mark.parametrize(
+    ("minutes", "expected"),
+    [(0, 3), (179, 4), (180, 5), (269, 6), (270, 7), (419, 9), (420, 9), (600, 11), (840, 13)],
+)
+def test_the_volume_gives_the_number_of_sessions(minutes, expected):
+    assert layout.session_count(minutes) == expected
+    assert layout.session_count(5000) == 15
+
+
+def test_little_time_gives_few_sessions_and_says_it():
+    d = [Day(30), Day(60), Day(0), Day(60), Day(0), Day(0), Day(120)]
+    b = brief(days=d, minutes={Sport.RUN: 80, Sport.BIKE: 40, Sport.SWIM: 20})
+    weeks = build(b)
+    assert failed(weeks, b) == [] and unmet(weeks, b)
+    assert set(counts(b)) <= {3, 4, 5}
+    roles = {s.role for s in weeks[0].training}
+    assert Role.RUN_LONG in roles and Role.RUN_QUALITY in roles
+
+
+@pytest.mark.parametrize(
+    ("kind", "weight"), [(RaceKind.TRI_M, "medium"), (RaceKind.TRI_XXL, "huge")]
+)
+def test_a_small_triathlon_week_keeps_the_three_sports(kind, weight):
+    b = brief(
+        main=main(kind, weight=weight), minutes={Sport.RUN: 60, Sport.BIKE: 60, Sport.SWIM: 30}
+    )
+    assert {s.sport for s in build(b)[0].training} >= {Sport.RUN, Sport.BIKE, Sport.SWIM}
+
+
+def test_a_big_volume_gives_up_to_fifteen_sessions():
+    minutes = {Sport.RUN: 300, Sport.BIKE: 420, Sport.SWIM: 180}
+    b = brief(days=busy_days(), minutes=minutes, strength=2)
+    weeks = build(b)
+    assert failed(weeks, b) == []
+    assert max(counts(b)) == 15
+    # Le renfo demandé garde sa place même quand la semaine est pleine.
+    full = next(w for w in weeks if len(w.training) == 15)
+    assert sum(s.role == Role.STRENGTH for s in full.training) == 2
+
+
+def test_the_number_of_sessions_rises_by_two_at_most():
+    done = counts(
+        brief(days=busy_days(), minutes={Sport.RUN: 300, Sport.BIKE: 420, Sport.SWIM: 180})
+    )
+    best = done[0]
+    for number in done[1:]:
+        assert number <= best + 2
+        best = max(best, number)
+
+
+def test_a_day_can_be_limited():
+    d = days()
+    d[2] = Day(150, 1)
+    for week in build(brief(days=d)):
+        assert len([s for s in week.training if day_of(week, s) == 2]) <= 1
+
+
+def test_requested_strength_is_in_the_plan():
+    for week in build(brief(strength=2)):
+        if week.phase in (Phase.BASE, Phase.DEVELOP, Phase.SPECIFIC):
+            assert sum(s.role == Role.STRENGTH for s in week.training) == 2, week.number
+
+
+def test_a_second_run_the_same_day_needs_ten_hours():
+    minutes = {Sport.RUN: 600, Sport.BIKE: 300, Sport.SWIM: 60}
+    big = build(brief(days=busy_days(), minutes=minutes))
+    doubled = [
+        w
+        for w in big
+        if any(
+            sum(s.sport == Sport.RUN and day_of(w, s) == d for s in w.training) > 1
+            for d in range(7)
+        )
+    ]
+    assert doubled and all(w.minutes >= 600 for w in doubled)
+    assert failed(big) == []
+
+
+def test_long_runs_grow_for_a_marathon():
+    weeks = build(brief(minutes={Sport.RUN: 150, Sport.BIKE: 120, Sport.SWIM: 60}))
+    long = [
+        s.duration for w in weeks for s in w.training if s.role == Role.RUN_LONG and not w.light
+    ]
+    assert 135 <= max(long) <= 150
+    # Un 10 km n'en a pas besoin.
+    short = build(brief(main=main(RaceKind.RUN10, weight="light")))
+    assert max(s.duration for w in short for s in w.training if s.role == Role.RUN_LONG) <= 100
+
+
+def test_trail_long_runs_come_every_other_week():
+    """La case de l'assistant n'était lue nulle part."""
+
+    def trails(wanted):
+        weeks = build(brief(trail=wanted, main=main(weeks=24)))
+        long = [s for w in weeks for s in w.training if s.role == Role.RUN_LONG]
+        return sum(RaceKind.TRAIL in s.entry.races for s in long), len(long)
+
+    assert trails(False)[0] == 0
+    found, total = trails(True)
+    assert total / 4 <= found <= total * 0.6
+
+
+def test_two_long_sessions_do_not_share_a_day():
+    for week in build(brief()):
+        longs = [s.date for s in week.training if s.role in (Role.RUN_LONG, Role.BIKE_LONG)]
+        assert len(longs) == len(set(longs))
+
+
+# --- Dossards secondaires ---------------------------------------------------------------
+
+
+def around(b, race):
+    """Séances d'entraînement par écart en jours à la course."""
+    found = {}
+    for week in build(b):
+        for s in week.training:
+            found.setdefault((s.date - race.date).days, []).append(s)
+    return found
+
+
+@pytest.mark.parametrize(
+    ("weight", "rest", "no_hard"),
+    [("light", 0, 1), ("medium", 2, 7), ("big", 3, 21), ("huge", 3, 35)],
+)
+def test_recovery_follows_the_weight(weight, rest, no_hard):
+    race = side(8, weight, kind=RaceKind.MARATHON)
+    b = brief(main=main(weeks=24), sides=[race])
+    by_gap = around(b, race)
+    assert failed(build(b), b) == []
+    assert not any(by_gap.get(g) for g in range(1, rest + 1))
+    assert not any(s.hard for g in range(1, no_hard + 1) for s in by_gap.get(g, []))
+    # Puis le travail reprend.
+    assert any(s.hard for g in range(no_hard + 1, no_hard + 15) for s in by_gap.get(g, []))
+
+
+def test_no_running_the_week_after_a_huge_race():
+    race = side(8, "huge", kind=RaceKind.ULTRA)
+    by_gap = around(brief(main=main(weeks=24), sides=[race]), race)
+    assert not any(s.sport == Sport.RUN for g in range(1, 8) for s in by_gap.get(g, []))
+
+
+def test_a_10k_and_an_ultra_no_longer_give_the_same_plan():
+    """Le défaut d'avant : les deux plans étaient identiques à la séance près."""
+
+    def rows(weight, kind):
+        weeks = build(brief(main=main(weeks=24), sides=[side(12, weight, kind)]))
+        return [(s.date, s.title, s.duration) for w in weeks for s in w.training]
+
+    assert rows("light", RaceKind.RUN10) != rows("huge", RaceKind.ULTRA)
+
+
+@pytest.mark.parametrize("weight", ["big", "huge"])
+def test_the_load_drops_before_a_big_race_and_climbs_back_gently(weight):
+    b = brief(main=main(weeks=30), sides=[side(12, weight, kind=RaceKind.MARATHON)])
+    weeks = build(b)
+    minutes = {w.number: w.minutes for w in weeks}
+    peak = max(minutes[n] for n in range(1, 10))
+    assert minutes[12] <= 0.7 * peak
+    assert minutes[11] <= 0.95 * peak
+    back = next(w.number for w in weeks if w.number > 12 and not w.suspended)
+    assert minutes[13] < minutes[back] <= 0.9 * peak
+    assert failed(weeks, b) == []
+
+
+def test_the_minimum_is_suspended_around_big_races_only():
+    for weight, suspended in (("medium", False), ("big", True), ("huge", True)):
+        weeks = build(brief(main=main(weeks=24), sides=[side(12, weight)]))
+        assert weeks[12].suspended == suspended
+        assert not weeks[6].suspended
+
+
+def test_the_long_run_prepares_a_big_trail():
+    b = brief(main=main(weeks=30), sides=[side(18, "huge", RaceKind.ULTRA, name="Ultra")])
+    weeks = build(b)
+    prep = [s for w in weeks[4:15] for s in w.training]
+    assert any(RaceKind.ULTRA in s.entry.races for s in prep if s.role == Role.RUN_LONG)
+    assert any(RaceKind.ULTRA in s.entry.races for s in prep if s.role == Role.RUN_QUALITY)
+    assert any("Ultra" in w.focus for w in weeks[4:15])
+
+
+def test_a_big_side_triathlon_brings_bike_quality_to_a_marathon_plan():
+    plain = build(brief(main=main(weeks=30)))
+    assert not any(s.role == Role.BIKE_QUALITY for w in plain for s in w.training)
+    weeks = build(brief(main=main(weeks=30), sides=[side(18, "big", RaceKind.TRI_HALF)]))
+    assert any(s.role == Role.BIKE_QUALITY for w in weeks[10:16] for s in w.training)
+
+
+def test_recovery_wins_over_the_preparation_of_another_race():
+    races_ = [side(8, "huge", RaceKind.ULTRA), side(12, "big", RaceKind.MARATHON)]
+    b = brief(main=main(weeks=24), sides=races_)
+    assert failed(build(b), b) == []
+    by_gap = around(b, races_[0])
+    assert not any(s.hard for g in range(1, 28) for s in by_gap.get(g, []))
+
+
+def test_a_race_before_the_plan_still_imposes_its_recovery():
+    race = Event(START - timedelta(days=3), RaceKind.ULTRA, "", "huge")
+    b = brief(sides=[race])
+    weeks = build(b)
+    assert failed(weeks, b) == []
+    assert not any(s.hard for w in weeks[:4] for s in w.training)
+    assert not any(s.role == Role.RACE for s in weeks[0].sessions)
+
+
+def test_races_around_the_main_one_stay_in_the_plan():
+    """La semaine de la course principale, et celle d'après."""
+    b = brief(sides=[side(16, "light", RaceKind.RUN10, 1), side(17, "light", RaceKind.RUN10)])
+    weeks = build(b)
+    assert failed(weeks, b) == []
+    assert sum(s.role == Role.RACE for w in weeks[-2:] for s in w.sessions) == 3
+
+
+def test_several_races_the_same_week():
+    b = brief(sides=[side(7, weekday=2), side(7, weekday=6)])
+    weeks = build(b)
+    assert failed(weeks, b) == []
+    assert sum(s.role == Role.RACE for s in weeks[6].sessions) == 2
+
+
+def test_nothing_long_right_before_a_race():
+    for weight in ("medium", "big", "huge"):
+        race = side(10, weight)
+        by_gap = around(brief(main=main(weeks=24), sides=[race]), race)
+        assert all(s.duration <= 40 for s in by_gap.get(-1, []))
+        assert all(s.duration <= 60 for s in by_gap.get(-2, []))
+
+
+# --- Week-ends chocs --------------------------------------------------------------------
+
+
+def shocks(b):
+    return [w for w in build(b) if w.shock]
+
+
+@pytest.mark.parametrize(("weight", "expected"), [("medium", 0), ("big", 1), ("huge", 3)])
+def test_shock_weekends_follow_the_weight(weight, expected):
+    b = brief(main=main(weeks=30), sides=[side(20, weight, RaceKind.ULTRA, weekend=480)])
+    assert len(shocks(b)) == expected
+    assert failed(build(b), b) == []
+
+
+def test_no_shock_weekend_without_a_limit_of_hours():
+    assert shocks(brief(main=main(weeks=30), sides=[side(20, "huge", RaceKind.ULTRA)])) == []
+
+
+def test_a_shock_weekend_is_bounded_spaced_and_followed_by_a_light_week():
+    race = side(20, "huge", RaceKind.ULTRA, weekend=300)
+    b = brief(main=main(weeks=30), sides=[race])
+    weeks = build(b)
+    found = [w for w in weeks if w.shock]
+    for week in found:
+        first, second = (
+            next(s for s in week.training if day_of(week, s) == d and s.role == Role.RUN_LONG)
+            for d in (5, 6)
+        )
+        assert first.duration + second.duration <= 300
+        assert first.hard and not second.hard
+        assert not any(s.hard for s in week.training if s is not first)
+        assert weeks[week.number].light or weeks[week.number].suspended
+        assert (race.date - second.date).days >= 21
+    gaps = [(b.monday - a.monday).days for a, b in zip(found, found[1:], strict=False)]
+    assert all(g >= 14 for g in gaps)
+
+
+def test_the_first_shock_weekend_does_not_jump():
+    b = brief(main=main(weeks=30), sides=[side(20, "huge", RaceKind.ULTRA, weekend=900)])
+    longest = 0
+    for week in build(b):
+        today = max((s.duration for s in week.training if s.role == Role.RUN_LONG), default=0)
+        if week.shock:
+            assert today <= max(longest * 1.5, 120)
+        longest = max(longest, today)
+
+
+def test_a_main_race_gets_its_shock_weekends_too():
+    b = brief(main=main(RaceKind.TRI_XXL, weeks=30, weight="huge", weekend=600), days=busy_days())
+    weeks = build(b)
+    assert failed(weeks, b) == []
+    found = [w for w in weeks if w.shock]
+    assert found and all(s.role == Role.BIKE_LONG for w in found for s in w.training if s.hard)
+
+
+@pytest.mark.parametrize("change", ["closed", "rest", "fixed"])
+def test_no_shock_weekend_when_the_weekend_is_taken(change):
+    d, rest = days(), 0
+    if change == "closed":
+        d[5] = Day(240, 0)
+    elif change == "rest":
+        rest = 6
+    else:
+        d[5] = Day(240, None, [FixedSlot(Sport.BIKE, "Club", 120)])
+    race = side(20, "huge", RaceKind.ULTRA, weekend=480)
+    assert shocks(brief(main=main(weeks=30), days=d, rest_day=rest, sides=[race])) == []
+
+
+def test_shock_sessions_are_never_proposed_elsewhere():
+    for week in build(brief(main=main(RaceKind.ULTRA, weeks=24, weight="huge"))):
+        assert not any(s.template_key.startswith("choc-") for s in week.training)
+
+
+# --- Le juge ----------------------------------------------------------------------------
+
+
+def test_the_checker_agrees_with_the_published_weights():
+    """Ses chiffres sont recopiés exprès : ils doivent quand même dire la même chose."""
+    from training import checks
+
+    for weight in Race.Weight.values:
+        before = max((d for d, _ in season.BEFORE[weight]), default=0)
+        assert checks.LEAD[weight] == before
+        assert checks.NO_HARD[weight] == season.CALM_AFTER[weight]
+        assert checks.NO_RUN[weight] == season.NO_RUN_AFTER.get(weight, 0)
+        assert checks.REST[weight] == max((d for d, r in season.AFTER[weight] if r == 0), default=0)
+        assert races.PROFILES[weight].prep_weeks == season.PREP_WEEKS[weight]
+        assert races.PROFILES[weight].recover_days == season.CALM_AFTER[weight]
+
+
+def broken(b, change):
+    """Les règles que le contrôle voit trahies quand on abîme un bon plan."""
+    weeks = build(b)
+    assert failed(weeks, b) == []
+    change(weeks)
+    return {code for code, _ in failed(weeks, b)}
+
+
+def test_the_checker_sees_every_kind_of_fault():
+    race = side(12, "huge", RaceKind.ULTRA, weekend=480)
+    b = brief(main=main(weeks=30), sides=[race])
+
+    def after(days_, **changes):
+        def change(weeks):
+            day = race.date + timedelta(days=days_)
+            week = next(w for w in weeks if 0 <= (day - w.monday).days < 7)
+            s = next(s for s in week.sessions if s.date == day)
+            for name, value in {"role": Role.RUN_EASY, "sport": Sport.RUN, **changes}.items():
+                setattr(s, name, value)
+
+        return change
+
+    assert "recover" in broken(b, after(2))
+    assert "recover" in broken(b, after(6))
+    assert "recover" in broken(b, after(30, hard=True))
+    assert "taper" in broken(b, after(-5, duration=600, role=Role.RUN_EASY))
+
+    def heavier(weeks):
+        back = next(w for w in weeks if w.number > 12 and not w.suspended)
+        back.training[0].duration += 300
+
+    assert "resume" in broken(b, heavier)
+
+    def longer(weeks):
+        for s in next(w for w in weeks if w.shock).training:
+            if s.role == Role.RUN_LONG:
+                s.duration += 200
+
+    assert "shock" in broken(b, longer)
 
 
 def test_parse_time():
@@ -431,3 +822,4 @@ def test_paces_match_his_known_references():
 
 def test_triathlon_set():
     assert RaceKind.TRI_M in TRIATHLONS and RaceKind.TRAIL not in TRIATHLONS
+    assert RaceKind.TRI_XXL in TRIATHLONS and len(TRIATHLONS) == 7

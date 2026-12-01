@@ -8,7 +8,7 @@ from config.api import api
 from config.testing import LoggedInClient
 from streaks.models import CheckIn, Streak
 from training import services
-from training.models import DayMark, Phase, Plan, Result, Role, Session, Sport, Week
+from training.models import DayMark, Phase, Plan, Race, Result, Role, Session, Sport, Week
 
 client = LoggedInClient(api)
 MONDAY = date(2026, 11, 30)
@@ -194,6 +194,18 @@ def test_late_and_completion_ignore_recovery(plan):
     assert body["week"] == 2
 
 
+def race(day="2027-01-31", status="main", form="run10", **changes):
+    """Un dossard sur route, principal par défaut."""
+    km = {"run10": 10.0, "half": 21.0975, "marathon": 42.195}.get(form)
+    values = {"discipline": "road", "distance_km": km, "name": "", **changes}
+    return Race.objects.create(date=date.fromisoformat(day), status=status, form=form, **values)
+
+
+def ultra(day, status="side", **changes):
+    values = {"discipline": "trail", "distance_km": 110.0, "elevation": 5000, **changes}
+    return race(day, status, "trail", **values)
+
+
 def brief(**changes):
     data = client.get("/training/defaults").json()
     return {**data, "title": "Marathon", "start": "2026-12-14", "weeks": 6, **changes}
@@ -219,7 +231,8 @@ def test_defaults_know_the_planned_streaks(streak):
 
 @pytest.mark.django_db
 def test_created_plan_is_the_previewed_one(streak):
-    payload = brief(race_kind="run10", race_date="2027-01-31", ref_10k="40:00", goal_time="38:30")
+    race(goal_seconds=2310)
+    payload = brief(ref_10k="40:00")
     preview = client.post("/training/preview", json=payload)
     assert preview.status_code == 200, preview.json()
     assert all(c["ok"] for c in preview.json()["checks"])
@@ -271,7 +284,7 @@ def test_plan_with_a_result_cannot_be_deleted(plan):
         ({"title": " "}, "nom"),
         ({"ref_10k": "bonjour"}, "illisible"),
         ({"start": "2026-12-07"}, "aujourd'hui"),
-        ({"race_kind": "marathon", "race_date": "2026-12-27"}, "trop proche"),
+        ({"race_id": 999}, "Dossard introuvable"),
         ({"streak_id": 999}, "Streak introuvable"),
     ],
 )
@@ -309,12 +322,143 @@ def test_edited_week_shows_what_is_missing(plan):
 
 @pytest.mark.django_db
 def test_advice_warns_about_a_hard_goal_and_a_low_volume():
-    payload = brief(
-        race_kind="marathon",
-        race_date="2027-03-28",
-        ref_10k="45:00",
-        goal_time="2h50",
-        minutes={"run": 60, "bike": 0, "swim": 0},
-    )
+    race("2027-03-28", form="marathon", goal_seconds=10200)
+    payload = brief(ref_10k="45:00", minutes={"run": 20, "bike": 0, "swim": 0})
     notes = " ".join(client.post("/training/preview", json=payload).json()["advice"])
     assert "ambitieux" in notes and "première semaine" in notes and "court pour" in notes
+
+
+# --- L'assistant et les dossards --------------------------------------------------------
+
+
+def preview(**changes):
+    response = client.post("/training/preview", json=brief(**changes))
+    assert response.status_code == 200, response.json()
+    return response.json()
+
+
+def names(shown):
+    return [m["name"] for m in shown["marks"]]
+
+
+@pytest.mark.django_db
+def test_the_assistant_proposes_the_next_main_race():
+    race("2026-12-10", name="Trop tôt")
+    race("2027-05-30", name="Loin")
+    wanted = race("2027-02-28", name="Prochain")
+    race("2027-01-31", status="side", name="Secondaire")
+    assert client.get("/training/defaults").json()["race_id"] == wanted.id
+
+
+@pytest.mark.django_db
+def test_every_firm_race_of_the_period_counts():
+    goal = race("2027-03-28", form="marathon", name="Marathon")
+    race("2027-01-31", "side", name="10 km")
+    race("2027-02-14", "maybe", name="Envisagé")
+    race("2027-04-04", "side", name="Semaine d'après")
+    race("2027-06-01", "side", name="Après le plan")
+    ultra("2026-12-06", name="Juste avant")
+    race("2026-10-01", "side", name="Il y a longtemps")
+    shown = preview(race_id=goal.id)
+    assert names(shown) == ["Marathon", "Juste avant", "10 km", "Semaine d'après"]
+    assert "Envisagé" in names(preview(race_id=goal.id, with_maybe=True))
+    assert [m["main"] for m in shown["marks"]] == [True, False, False, False]
+
+
+@pytest.mark.django_db
+def test_a_plan_without_goal_still_respects_the_races():
+    race("2027-01-10", "side", form="marathon", name="Marathon")
+    shown = preview(race_id=None, weeks=8)
+    assert names(shown) == ["Marathon"]
+    assert any(s["role"] == "race" for w in shown["weeks"] for s in w["sessions"])
+    assert all(c["ok"] or c["goal"] for c in shown["checks"])
+
+
+@pytest.mark.django_db
+def test_a_firm_race_wins_over_a_considered_one_the_same_day():
+    race("2027-01-10", "maybe", name="Peut-être")
+    race("2027-01-10", "side", name="Sûr")
+    assert names(preview(race_id=None, weeks=8, with_maybe=True)) == ["Sûr"]
+
+
+@pytest.mark.django_db
+def test_a_main_race_too_close_is_explained():
+    goal = race("2026-12-27", form="marathon")
+    response = client.post("/training/preview", json=brief(race_id=goal.id))
+    assert response.status_code == 400 and "trop proche" in response.json()["detail"]
+
+
+@pytest.mark.django_db
+def test_the_weight_imposed_by_hand_drives_the_plan():
+    goal = race("2027-05-30", form="marathon")
+    other = race("2027-02-28", "side", form="half")
+
+    def rows():
+        weeks = preview(race_id=goal.id)["weeks"]
+        return [(s["date"], s["duration"]) for w in weeks for s in w["sessions"]]
+
+    before = rows()
+    Race.objects.filter(pk=other.pk).update(weight="huge")
+    assert rows() != before
+
+
+@pytest.mark.django_db
+def test_advice_about_races():
+    goal = race("2027-05-30", form="marathon", name="Marathon")
+    ultra("2027-04-18", name="Ultra", weekend_minutes=420)
+    closed = brief()["days"]
+    closed[5] = closed[5] | {"limit": 0}
+    notes = " ".join(preview(race_id=goal.id, days=closed)["advice"])
+    assert "0 week-end choc posé sur 3" in notes
+    assert "moins de 12 semaines avant" in notes
+
+
+@pytest.mark.django_db
+def test_advice_says_what_time_leaves_out():
+    short = [d | {"minutes": 45, "limit": 1} for d in brief()["days"]]
+    notes = " ".join(preview(race_id=None, days=short, strength=2)["advice"])
+    assert "Le renfo demandé ne tient que" in notes
+
+
+@pytest.mark.django_db
+def test_a_saved_plan_keeps_its_races_even_if_they_change():
+    goal = race("2027-05-30", form="marathon", goal_seconds=10740, name="Marathon")
+    other = ultra("2027-02-28", name="Ultra")
+    created = client.post("/training/plans", json=brief(race_id=goal.id)).json()
+    assert created["race_kind"] == "marathon" and created["race_date"] == "2027-05-30"
+    calm = [w["number"] for w in created["weeks"] if w["exempt"]]
+    assert len(calm) > 6
+    other.delete()
+    goal.delete()
+    again = client.get("/training/current").json()["plan"]
+    assert [w["number"] for w in again["weeks"] if w["exempt"]] == calm
+    assert all(c["ok"] or c["goal"] for c in again["checks"])
+    refs = services.plan_references(Plan.objects.get())
+    assert refs.goal == 10740 and refs.race_distance == 42.195
+
+
+@pytest.mark.django_db
+def test_a_plan_from_before_the_races_is_still_readable(plan):
+    """Son plan « marathon sub3 » : réponses à l'ancien format, sans dossards."""
+    plan.brief = {"ref_10k": "42:00", "goal_time": "2h59", "side_races": []}
+    plan.race_kind = "marathon"
+    plan.save()
+    add(plan, role=Role.RUN_QUALITY)
+    assert client.get("/training/current").status_code == 200
+    refs = services.plan_references(plan)
+    assert refs.goal == 10740 and refs.run_10k == 2520
+
+
+@pytest.mark.django_db
+def test_preview_writes_nothing():
+    goal = race("2027-03-28", form="marathon")
+    preview(race_id=goal.id)
+    assert not Plan.objects.exists() and Race.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_preview_works_while_a_plan_is_running(plan):
+    goal = race("2027-03-28", form="marathon")
+    assert preview(race_id=goal.id)["weeks"]
+    response = client.post("/training/plans", json=brief(race_id=goal.id))
+    assert response.status_code == 400 and "déjà en cours" in response.json()["detail"]

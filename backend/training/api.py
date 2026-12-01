@@ -13,7 +13,7 @@ from streaks.schemas import Detail
 
 from . import bank, races, services
 from .blocks import Entry
-from .checks import check_plan, missing, sport_counts, training_minutes
+from .checks import check_plan, missing, sport_counts, suspended, training_minutes
 from .models import Plan, Race, Result, Session, Week
 from .schemas import (
     BenchmarksIn,
@@ -56,18 +56,18 @@ def session_out(session: Session, ref_day: date) -> dict:
 
 
 def week_out(week: Week, ref_day: date) -> dict:
-    lines = services.week_lines(week)
+    lines, marks = services.week_lines(week), services.plan_marks(week.plan)
     sessions = list(week.sessions.all())
     return {
         "number": week.number,
         "monday": week.monday,
         "phase": week.phase,
         "light": week.light,
-        "exempt": lines.exempt,
+        "exempt": suspended(lines, marks),
         "focus": week.focus,
         "minutes": training_minutes(lines),
         "counts": sport_counts(lines.lines),
-        "missing": missing(lines),
+        "missing": missing(lines, marks),
         "completion": services.completion(sessions, ref_day),
         "sessions": [session_out(s, ref_day) for s in sessions],
     }
@@ -130,8 +130,9 @@ def preview(request: HttpRequest, payload: BriefIn):
     brief, weeks = services.draft(_brief_data(payload))
     return {
         "weeks": weeks,
-        "checks": check_plan(services.draft_lines(weeks)),
+        "checks": check_plan(services.draft_lines(weeks), services.brief_marks(brief)),
         "advice": services.advice(brief, weeks),
+        "marks": [*([brief.main] if brief.main else []), *brief.sides],
     }
 
 

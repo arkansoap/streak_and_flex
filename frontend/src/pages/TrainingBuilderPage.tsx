@@ -13,11 +13,13 @@ import type { FormEvent } from "react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
-import type { BriefDay, CoreSport, FixedSlot, PlanPreview, RaceKind, SideRace, TrainingBrief } from "../api/types";
-import { useBriefDefaults, useCreatePlan, useCurrentPlan, usePreview } from "../hooks/useTraining";
+import type { BriefDay, CoreSport, FixedSlot, PlanPreview, TrainingBrief } from "../api/types";
+import { WeightBadge } from "../components/RaceWeight";
+import { useBriefDefaults, useCreatePlan, useCurrentPlan, usePreview, useRaces } from "../hooks/useTraining";
 import { addDays, formatDay, formatShort, mondayOf, shortTime, todayIso } from "../lib/dates";
+import { WEIGHTS, emojiOf } from "../lib/races";
 import { errorMessage } from "../lib/status";
-import { CORE_SPORTS, PHASES, RACE_KINDS, SPORTS, TIMED_RACES, durationText } from "../lib/training";
+import { CORE_SPORTS, PHASES, SPORTS, durationText } from "../lib/training";
 import { Checks, PlanLinks, VolumeBar } from "./TrainingPages";
 
 const STEPS = ["Échéances", "Semaine", "Niveau", "Envies", "Aperçu"] as const;
@@ -35,21 +37,11 @@ export function TrainingBuilderPage() {
 
   if (defaults.isPending || current.isPending) return <p className="muted">Chargement…</p>;
   if (defaults.isError) return <p className="error">{errorMessage(defaults.error)}</p>;
-  if (current.data?.plan) {
-    return (
-      <div className="empty">
-        <h2>Un plan est déjà en cours</h2>
-        <p>Archive « {current.data.plan.title} » pour en construire un autre.</p>
-        <Link to="/entrainement/plan" className="btn btn-primary">
-          Voir le plan
-        </Link>
-      </div>
-    );
-  }
-  return <Builder initial={defaults.data} />;
+  return <Builder initial={defaults.data} running={current.data?.plan?.title ?? null} />;
 }
 
-function Builder({ initial }: { initial: TrainingBrief }) {
+/** `running` : le plan en cours, s'il y en a un. On peut alors tout simuler, mais pas créer. */
+function Builder({ initial, running }: { initial: TrainingBrief; running: string | null }) {
   const navigate = useNavigate();
   const [brief, setBrief] = useState(initial);
   const [step, setStep] = useState(0);
@@ -75,7 +67,10 @@ function Builder({ initial }: { initial: TrainingBrief }) {
   const props: StepProps = { brief, patch };
   return (
     <form className="form builder" onSubmit={submit}>
-      <h1>Construire un plan</h1>
+      <h1>{running ? "Simuler un plan" : "Construire un plan"}</h1>
+      {running && (
+        <p className="notice notice-good small">« {running} » est en cours : tu peux voir l'aperçu d'un autre plan, rien ne sera changé.</p>
+      )}
       <ol className="plain stepper">
         {STEPS.map((name, index) => (
           <li key={name}>
@@ -109,9 +104,11 @@ function Builder({ initial }: { initial: TrainingBrief }) {
             Retour
           </button>
         )}
-        <button type="submit" className="btn btn-primary" disabled={isPreview && (!preview.isSuccess || create.isPending)}>
-          {isPreview ? "Créer ce plan" : step === STEPS.length - 2 ? "Voir l'aperçu" : "Continuer"}
-        </button>
+        {!(isPreview && running) && (
+          <button type="submit" className="btn btn-primary" disabled={isPreview && (!preview.isSuccess || create.isPending)}>
+            {isPreview ? "Créer ce plan" : step === STEPS.length - 2 ? "Voir l'aperçu" : "Continuer"}
+          </button>
+        )}
         <Link to="/entrainement" className="btn">
           Annuler
         </Link>
@@ -130,10 +127,6 @@ function mondays(): string[] {
 }
 
 function GoalStep({ brief, patch }: StepProps) {
-  const hasRace = brief.race_kind !== "";
-  const setSide = (index: number, changes: Partial<SideRace>) =>
-    patch({ side_races: brief.side_races.map((race, i) => (i === index ? { ...race, ...changes } : race)) });
-
   return (
     <>
       <fieldset>
@@ -160,88 +153,77 @@ function GoalStep({ brief, patch }: StepProps) {
         </label>
       </fieldset>
 
-      <fieldset>
-        <legend>Course principale</legend>
-        <div className="row">
-          <label className="field">
-            Type
-            <select
-              className="input"
-              value={brief.race_kind}
-              onChange={(e) => patch({ race_kind: e.target.value as RaceKind | "", ...(e.target.value === "" && { race_date: null, goal_time: "" }) })}
-            >
-              <option value="">Aucune : entretien</option>
-              {RACE_KINDS.map(({ kind, label }) => (
-                <option key={kind} value={kind}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          {hasRace ? (
-            <>
-              <label className="field">
-                Date
-                <input type="date" className="input" required min={brief.start} value={brief.race_date ?? ""} onChange={(e) => patch({ race_date: e.target.value || null })} />
-              </label>
-              <label className="field grow">
-                Nom (facultatif)
-                <input className="input" maxLength={80} value={brief.race_name} onChange={(e) => patch({ race_name: e.target.value })} />
-              </label>
-            </>
-          ) : (
-            <label className="field">
-              Durée (semaines)
-              <input type="number" className="input" required min={4} max={52} value={brief.weeks} onChange={(e) => patch({ weeks: Number(e.target.value) })} />
-            </label>
-          )}
-          {TIMED_RACES.includes(brief.race_kind) && (
-            <label className="field">
-              Chrono visé (facultatif)
-              <input className="input" maxLength={12} value={brief.goal_time} onChange={(e) => patch({ goal_time: e.target.value })} placeholder="2h59 ou 38:30" />
-            </label>
-          )}
-        </div>
-      </fieldset>
-
-      <fieldset>
-        <legend>Courses secondaires</legend>
-        <p className="muted small">Elles remplacent la sortie longue de leur semaine ; la veille et le lendemain restent calmes.</p>
-        {brief.side_races.map((race, index) => (
-          <div className="row" key={index}>
-            <label className="field">
-              Date
-              <input type="date" className="input" required min={brief.start} value={race.date} onChange={(e) => setSide(index, { date: e.target.value })} />
-            </label>
-            <label className="field">
-              Type
-              <select className="input" value={race.kind} onChange={(e) => setSide(index, { kind: e.target.value as RaceKind })}>
-                {RACE_KINDS.map(({ kind, label }) => (
-                  <option key={kind} value={kind}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field grow">
-              Nom
-              <input className="input" maxLength={80} value={race.name} onChange={(e) => setSide(index, { name: e.target.value })} />
-            </label>
-            <button type="button" className="btn" onClick={() => patch({ side_races: brief.side_races.filter((_, i) => i !== index) })}>
-              Retirer
-            </button>
-          </div>
-        ))}
-        <button
-          type="button"
-          className="btn btn-left"
-          disabled={brief.side_races.length >= 12}
-          onClick={() => patch({ side_races: [...brief.side_races, { date: "", kind: "run10", name: "" }] })}
-        >
-          + Ajouter une course
-        </button>
-      </fieldset>
+      <RacesField brief={brief} patch={patch} />
     </>
+  );
+}
+
+/**
+ * Le dossard principal se choisit ; les autres comptent d'office s'ils tombent dans le plan. La
+ * liste exacte retenue vient du serveur, avec l'aperçu.
+ */
+function RacesField({ brief, patch }: StepProps) {
+  const races = useRaces();
+  if (races.isPending) return <p className="muted">Chargement des dossards…</p>;
+  if (races.isError) return <p className="error">{errorMessage(races.error)}</p>;
+
+  const coming = races.data.races.filter((race) => race.date >= brief.start);
+  const maybes = coming.filter((race) => race.status === "maybe").length;
+  const choices = coming.filter((race) => race.status === "main" || (brief.with_maybe && race.status === "maybe"));
+  const main = coming.find((race) => race.id === brief.race_id);
+  const end = main ? addDays(mondayOf(main.date), 13) : addDays(brief.start, brief.weeks * 7 - 1);
+  const others = coming.filter((race) => race.id !== main?.id && race.date <= end && (race.status !== "maybe" || brief.with_maybe));
+
+  return (
+    <fieldset>
+      <legend>Dossards</legend>
+      <div className="row">
+        <label className="field grow">
+          Course principale
+          <select className="input" value={brief.race_id ?? ""} onChange={(e) => patch({ race_id: e.target.value ? Number(e.target.value) : null })}>
+            <option value="">Aucune : entretien</option>
+            {/* Un envisagé choisi puis décoché reste affiché : sinon la liste montrerait autre chose que le choix. */}
+            {[...choices, ...(main && !choices.includes(main) ? [main] : [])].map((race) => (
+              <option key={race.id} value={race.id}>
+                {formatDay(race.date)} · {race.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!main && (
+          <label className="field">
+            Durée (semaines)
+            <input type="number" className="input" required min={4} max={52} value={brief.weeks} onChange={(e) => patch({ weeks: Number(e.target.value) })} />
+          </label>
+        )}
+      </div>
+      {maybes > 0 && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={brief.with_maybe}
+            onChange={(e) => patch({ with_maybe: e.target.checked, ...(!e.target.checked && main?.status === "maybe" && { race_id: null }) })}
+          />
+          Simuler avec mes dossards envisagés ({maybes})
+        </label>
+      )}
+      {others.length > 0 && (
+        <ul className="plain race-list small">
+          {others.map((race) => (
+            <li key={race.id}>
+              <span aria-hidden="true">{emojiOf(race.discipline)}</span> {formatDay(race.date)} · {race.label} <WeightBadge race={race} />
+              {race.status === "maybe" && <span className="badge badge-neutral">envisagé</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="muted small">
+        {others.length > 0 ? "Le plan allège avant ces courses et récupère après, selon leur poids. " : "Aucune autre course pendant ce plan. "}
+        <Link to="/entrainement/dossards" className="link-inline">
+          Gérer mes dossards
+        </Link>
+      </p>
+    </fieldset>
   );
 }
 
@@ -265,8 +247,8 @@ function WeekStep({ brief, patch }: StepProps) {
         </select>
       </label>
       <p className="muted small">
-        Ce jour-là, 15 à 30 min seulement : étirements, renfo doux, mini footing ou natation souple. Les autres jours, il faut caser au moins 2 natations, 2 vélos et 3
-        courses à pied : les doublés aident.
+        Ce jour-là, 15 à 30 min seulement : étirements, renfo doux, mini footing ou natation souple. Les autres jours, donne le temps dont tu disposes : l'app choisit le
+        nombre de séances, de 3 à 15 par semaine selon ton volume. 0 min : jour fermé.
       </p>
       <div className="builder-days">
         {brief.days.map((day, index) => (
@@ -280,7 +262,7 @@ function WeekStep({ brief, patch }: StepProps) {
 function DayFields({ name, day, rest, onChange }: { name: string; day: BriefDay; rest: boolean; onChange: (changes: Partial<BriefDay>) => void }) {
   const setSlot = (index: number, changes: Partial<FixedSlot>) =>
     onChange({ fixed: day.fixed.map((slot, i) => (i === index ? { ...slot, ...changes } : slot)) });
-  const addSlot = () => onChange({ sessions: Math.max(day.sessions, day.fixed.length + 1), fixed: [...day.fixed, { sport: "swim", label: "", minutes: 60, time: null, hard: false }] });
+  const addSlot = () => onChange({ fixed: [...day.fixed, { sport: "swim", label: "", minutes: 60, time: null, hard: false }] });
 
   return (
     <div className="builder-day" role="group" aria-label={name}>
@@ -298,18 +280,19 @@ function DayFields({ name, day, rest, onChange }: { name: string; day: BriefDay;
         <>
           <div className="row">
             <label className="field">
-              Séances
-              <select className="input" value={day.sessions} onChange={(e) => onChange({ sessions: Number(e.target.value) })}>
-                <option value={0}>Aucune</option>
-                <option value={1}>1</option>
-                <option value={2}>2 (doublé)</option>
-              </select>
+              Temps disponible (min)
+              <input type="number" className="input" min={0} max={1440} step={5} value={day.minutes} onChange={(e) => onChange({ minutes: Number(e.target.value) })} />
             </label>
             <label className="field">
-              Durée totale max (min)
-              <input type="number" className="input" min={0} max={1440} step={5} value={day.minutes} disabled={day.sessions === 0} onChange={(e) => onChange({ minutes: Number(e.target.value) })} />
+              Séances
+              <select className="input" value={day.limit ?? ""} disabled={day.minutes === 0} onChange={(e) => onChange({ limit: e.target.value === "" ? null : Number(e.target.value) })}>
+                <option value="">Sans limite</option>
+                <option value={1}>1 au plus</option>
+                <option value={2}>2 au plus</option>
+                <option value={3}>3 au plus</option>
+              </select>
             </label>
-            {day.fixed.length < 2 && (
+            {day.fixed.length < 3 && day.minutes > 0 && (
               <button type="button" className="btn" onClick={addSlot}>
                 + Créneau fixe
               </button>
@@ -402,7 +385,7 @@ function WishStep({ brief, patch }: StepProps) {
               <option value="">Rien en particulier</option>
               {CORE_SPORTS.map((sport) => (
                 <option key={sport} value={sport}>
-                  {SPORTS[sport].label} : une séance de plus
+                  {SPORTS[sport].label}
                 </option>
               ))}
             </select>
@@ -418,9 +401,9 @@ function WishStep({ brief, patch }: StepProps) {
         </div>
         <label className="check">
           <input type="checkbox" checked={brief.trail} onChange={(e) => patch({ trail: e.target.checked })} />
-          Sorties longues en trail
+          Sorties longues en trail, une semaine sur deux
         </label>
-        <p className="muted small">Ces envies passent après le reste : si la semaine est trop pleine, elles sont laissées de côté.</p>
+        <p className="muted small">Ces envies passent après l'essentiel. L'aperçu dit ce qui n'a pas tenu dans tes journées.</p>
       </fieldset>
       <fieldset>
         <legend>Liens</legend>
@@ -430,10 +413,16 @@ function WishStep({ brief, patch }: StepProps) {
   );
 }
 
+/** « 9 séances », sans compter la récupération ni les courses. */
+function sessionCount(sessions: { role: string }[]): string {
+  const count = sessions.filter(({ role }) => role !== "recovery" && role !== "race").length;
+  return `${count} séance${count > 1 ? "s" : ""}`;
+}
+
 /* --- Étape 5 : aperçu ------------------------------------------------------------------- */
 
 function PreviewView({ preview }: { preview: PlanPreview }) {
-  const { weeks, checks, advice } = preview;
+  const { weeks, checks, advice, marks } = preview;
   const peak = Math.max(...weeks.map((w) => w.minutes), 1);
   const last = weeks[weeks.length - 1];
   return (
@@ -441,6 +430,17 @@ function PreviewView({ preview }: { preview: PlanPreview }) {
       <p>
         <strong>{weeks.length} semaines</strong>, du {formatDay(weeks[0].monday)} au {formatDay(addDays(last.monday, 6))}. Semaine la plus chargée : {durationText(peak)}.
       </p>
+      {marks.length > 0 && (
+        <ul className="plain race-list small">
+          {marks.map((mark) => (
+            <li key={mark.date}>
+              🏁 {formatDay(mark.date)} · {mark.name}{" "}
+              <span className={`badge badge-${WEIGHTS[mark.weight].tone}`}>{WEIGHTS[mark.weight].label.toLowerCase()}</span>
+              {mark.main && <span className="badge badge-good">principal</span>}
+            </li>
+          ))}
+        </ul>
+      )}
       {advice.map((text) => (
         <p key={text} className="notice notice-warning small">
           {text}
@@ -458,11 +458,15 @@ function PreviewView({ preview }: { preview: PlanPreview }) {
                   S{week.number} <span className="muted small">{formatShort(week.monday)}</span>
                 </span>
                 <VolumeBar minutes={week.minutes} peak={peak} light={week.light} />
+                <span className="small muted preview-count">
+                  {week.sessions.some((s) => s.role === "race") && "🏁 "}
+                  {sessionCount(week.sessions)}
+                </span>
               </summary>
               <p className="small muted">{week.focus}</p>
               <ul className="plain">
                 {week.sessions.map((session) => (
-                  <li key={`${session.date}-${session.title}`} className="preview-session">
+                  <li key={`${session.date}-${session.role}-${session.title}`} className="preview-session">
                     <span className="preview-day">{DAY_NAMES[(new Date(`${session.date}T12:00`).getDay() + 6) % 7].slice(0, 3)}.</span>
                     <span>
                       <span className="emoji">{SPORTS[session.sport].emoji}</span> <strong>{session.title}</strong>

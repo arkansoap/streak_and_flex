@@ -15,7 +15,7 @@ export const SPORTS = {
 
 export const CORE_SPORTS: readonly CoreSport[] = ["swim", "bike", "run"];
 
-/** Minimum hebdomadaire : rappelé à l'écran, calculé et vérifié par le serveur. */
+/** Objectif hebdomadaire 2/2/3 : rappelé à l'écran, calculé et vérifié par le serveur. */
 export const MINIMUMS: Record<CoreSport, number> = { swim: 2, bike: 2, run: 3 };
 
 export const PHASES = {
@@ -31,14 +31,17 @@ export const RACE_KINDS = [
   { kind: "run10", label: "10 km" },
   { kind: "half", label: "Semi-marathon" },
   { kind: "marathon", label: "Marathon" },
+  { kind: "long_road", label: "Ultra sur route" },
   { kind: "trail", label: "Trail" },
+  { kind: "ultra", label: "Ultra-trail" },
+  { kind: "tri_xs", label: "Triathlon XS" },
   { kind: "tri_s", label: "Triathlon S" },
   { kind: "tri_m", label: "Triathlon M" },
+  { kind: "tri_half", label: "Triathlon half" },
   { kind: "tri_l", label: "Triathlon L" },
+  { kind: "tri_xl", label: "Triathlon XL" },
+  { kind: "tri_xxl", label: "Triathlon XXL" },
 ] as const satisfies readonly { kind: RaceKind; label: string }[];
-
-/** Courses dont le chrono visé donne l'allure des séances. */
-export const TIMED_RACES: readonly string[] = ["run10", "half", "marathon"];
 
 /** Les types de séance qu'on peut ajouter à la main ou mettre dans la banque. */
 export const ROLES = [

@@ -135,7 +135,7 @@ Règles : docs/TRAINING.md. `BriefIn` = les réponses de l'assistant.
 | Méthode | Route | Corps | Réponse | Rôle |
 |---|---|---|---|---|
 | GET | `/training/defaults` | | `BriefOut` | Réponses proposées par l'assistant |
-| POST | `/training/preview` | `BriefIn` | `PreviewOut` | Plan construit, contrôles et conseils ; n'écrit rien. 400 si le plan est impossible |
+| POST | `/training/preview` | `BriefIn` | `PreviewOut` | Plan construit, dossards retenus (`marks`), contrôles (`goal` : un objectif, pas une règle) et conseils ; n'écrit rien, même avec un plan en cours. 400 si le plan est impossible |
 | GET | `/training/current` | | `{"plan": PlanDetailOut \| null}` | Plan en cours, semaines et séances |
 | GET | `/training/today` | | `TodayOut` | Séances du jour et séances sans réponse des sept derniers jours |
 | GET | `/training/plans?archived=false` | | `PlanOut[]` | Plans en cours ou archivés |

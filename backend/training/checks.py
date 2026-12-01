@@ -4,7 +4,11 @@ Vérification d'un plan, sans rien partager avec le constructeur.
 Sert trois fois : dans l'aperçu (le plan construit tient-il ses promesses ?), dans la vue
 semaine (une semaine modifiée à la main les tient-elle encore ?) et dans les tests, comme
 juge indépendant. Travaille sur des lignes simples, qu'elles viennent d'un brouillon ou de
-la base.
+la base. Les chiffres des dossards sont recopiés ici exprès : lus dans `season.py`, une erreur y
+passerait inaperçue.
+
+Une règle (`goal` faux) ne doit jamais être trahie par le constructeur. Un objectif (`goal` vrai),
+comme le 2/2/3, se tient quand le temps le permet et s'affiche sinon.
 """
 
 from __future__ import annotations
@@ -17,6 +21,17 @@ from .library import SPORT_MINIMUMS
 from .models import TRIATHLONS, Phase, Role, Sport
 
 RAMP_LIMIT = 1.10
+RESUME_LIMIT = 0.90
+TAPER_LIMIT = 0.70
+MAX_SESSIONS = 15
+MAX_HARD_DAYS = 3
+DOUBLE_RUN_MINUTES = 600
+# Par poids : jours allégés avant, de repos après, sans séance dure après, sans course à pied.
+LEAD = {"light": 0, "medium": 4, "big": 14, "huge": 14}
+REST = {"light": 0, "medium": 2, "big": 3, "huge": 3}
+NO_HARD = {"light": 1, "medium": 7, "big": 21, "huge": 35}
+NO_RUN = {"light": 0, "medium": 0, "big": 0, "huge": 7}
+HEAVY = ("big", "huge")
 
 
 @dataclass
@@ -30,6 +45,16 @@ class Line:
 
 
 @dataclass
+class Mark:
+    """Un dossard secondaire, ou le principal (`main`), vu par le contrôle."""
+
+    date: date
+    weight: str
+    main: bool = False
+    weekend: int | None = None
+
+
+@dataclass
 class WeekLines:
     number: int
     monday: date
@@ -38,8 +63,8 @@ class WeekLines:
     lines: list[Line]
 
     @property
-    def exempt(self) -> bool:
-        """Semaine de la course principale et suivante : le minimum 2/2/3 y est suspendu."""
+    def special(self) -> bool:
+        """Semaine de la course principale, ou celle d'après."""
         return self.phase in (Phase.RACE, Phase.RECOVER)
 
 
@@ -49,6 +74,7 @@ class Check:
     ok: bool
     text: str
     weeks: list[int] = field(default_factory=list)
+    goal: bool = False
 
 
 def sport_counts(lines: list[Line]) -> dict[str, int]:
@@ -64,9 +90,28 @@ def sport_counts(lines: list[Line]) -> dict[str, int]:
     return {sport: counts[sport] for sport in SPORT_MINIMUMS}
 
 
-def missing(week: WeekLines) -> dict[str, int]:
-    """Séances qui manquent au minimum de la semaine (vide si tenu, ou semaine exemptée)."""
-    if week.exempt:
+def _gaps(week: WeekLines, mark: Mark) -> list[int]:
+    """Jours entre la course et chaque jour de la semaine : négatif avant, positif après."""
+    start = (week.monday - mark.date).days
+    return list(range(start, start + 7))
+
+
+def _near(week: WeekLines, mark: Mark, before: int, after: int) -> bool:
+    return any(-before <= gap < 0 or 0 < gap <= after for gap in _gaps(week, mark))
+
+
+def suspended(week: WeekLines, marks: list[Mark]) -> bool:
+    """Le 2/2/3 ne s'applique pas : course principale, ou abords d'un gros dossard secondaire."""
+    return week.special or any(
+        _near(week, m, LEAD[m.weight], NO_HARD[m.weight])
+        for m in marks
+        if not m.main and m.weight in HEAVY
+    )
+
+
+def missing(week: WeekLines, marks: list[Mark] | None = None) -> dict[str, int]:
+    """Séances qui manquent au 2/2/3 de la semaine (vide si tenu, ou s'il est suspendu)."""
+    if suspended(week, marks or []):
         return {}
     counts = sport_counts(week.lines)
     return {s: low - counts[s] for s, low in SPORT_MINIMUMS.items() if counts[s] < low}
@@ -76,58 +121,151 @@ def training_minutes(week: WeekLines) -> int:
     return sum(x.duration for x in week.lines if x.role not in (Role.RECOVERY, Role.RACE))
 
 
-def check_plan(weeks: list[WeekLines], rest_days: bool = True) -> list[Check]:
+def _training(lines: list[Line]) -> list[Line]:
+    return [x for x in lines if x.role not in (Role.RECOVERY, Role.RACE)]
+
+
+def check_plan(
+    weeks: list[WeekLines], marks: list[Mark] | None = None, rest_days: bool = True
+) -> list[Check]:
     """Toutes les contraintes, chacune avec les semaines en défaut."""
+    marks = marks or []
+    sides = [m for m in marks if not m.main]
     by_day: dict[date, list[Line]] = defaultdict(list)
     for week in weeks:
         for line in week.lines:
             by_day[line.date].append(line)
 
-    low = [w.number for w in weeks if missing(w)]
-    twice, same_sport = set(), set()
-    in_a_row, empty, no_rest = set(), set(), set()
+    broken: dict[str, set[int]] = defaultdict(set)
     for week in weeks:
-        resting = 0
+        resting, hard_days = 0, 0
         for offset in range(7):
             day = week.monday + timedelta(days=offset)
             lines = by_day[day]
             if not lines:
-                empty.add(week.number)
+                broken["empty"].add(week.number)
             if lines and all(x.sport == Sport.RECOVERY for x in lines):
                 resting += 1
             hard = [x for x in lines if x.hard]
-            if len(hard) > 1:
-                twice.add(week.number)
-            if hard and any(x.hard for x in by_day.get(day + timedelta(days=1), [])):
-                in_a_row.add(week.number)
-            sports = Counter(x.sport for x in lines)
-            if any(n > 1 for n in sports.values()):
-                same_sport.add(week.number)
+            hard_days += any(x.role != Role.RACE for x in hard)
+            if len(hard) > 1 and any(x.role != Role.RACE for x in hard):
+                broken["hard_day"].add(week.number)
+            tomorrow = [x for x in by_day.get(day + timedelta(days=1), []) if x.hard]
+            # Deux courses de suite : c'est son choix, pas une erreur du plan.
+            if hard and tomorrow and any(x.role != Role.RACE for x in [*hard, *tomorrow]):
+                broken["hard_row"].add(week.number)
+            for sport, number in Counter(x.sport for x in _training(lines)).items():
+                big = training_minutes(week) >= DOUBLE_RUN_MINUTES
+                if number > (2 if sport == Sport.RUN and big else 1):
+                    broken["double"].add(week.number)
+            for mark in sides:
+                gap = (day - mark.date).days
+                if 0 < gap <= REST[mark.weight] and _training(lines):
+                    broken["recover"].add(week.number)
+                if 0 < gap <= NO_HARD[mark.weight] and any(x.role != Role.RACE for x in hard):
+                    broken["recover"].add(week.number)
+                if 0 < gap <= NO_RUN[mark.weight] and any(x.sport == Sport.RUN for x in lines):
+                    broken["recover"].add(week.number)
         if resting == 0:
-            no_rest.add(week.number)
+            broken["rest"].add(week.number)
+        if len(_training(week.lines)) > MAX_SESSIONS:
+            broken["count"].add(week.number)
+        if hard_days > MAX_HARD_DAYS:
+            broken["hard_count"].add(week.number)
 
-    ramp, peak = [], 0
+    _check_load(weeks, sides, by_day, broken)
+    _check_shocks(weeks, marks, broken)
+    low = [w.number for w in weeks if missing(w, marks)]
+
+    def rule(code: str, text: str) -> Check:
+        return Check(code, not broken[code], text, sorted(broken[code]))
+
+    checks = [
+        Check("minimum", not low, "2 natations, 2 vélos et 3 courses à pied", low, goal=True),
+        rule("count", "Quinze séances au plus"),
+        rule("hard_day", "Jamais deux séances dures le même jour"),
+        rule("hard_row", "Jamais deux jours durs de suite"),
+        rule("hard_count", "Trois jours durs au plus par semaine"),
+        rule("double", "Deux séances le même jour : deux sports (course à pied dès 10 h exceptée)"),
+        rule("ramp", "Charge en hausse de 10 % au plus"),
+        rule("empty", "Une séance ou une récupération chaque jour"),
+    ]
+    if sides:
+        checks += [
+            rule("recover", "La récupération après chaque dossard est respectée"),
+            rule("taper", "La charge est allégée avant chaque gros dossard"),
+            rule("resume", "La reprise après un gros dossard est progressive"),
+        ]
+    if any(m.weekend for m in marks):
+        checks.append(rule("shock", "Week-ends chocs espacés, dans la limite d'heures fixée"))
+    if rest_days:
+        checks.append(rule("rest", "Un jour de récupération par semaine"))
+    return checks
+
+
+def _check_load(weeks, sides, by_day, broken) -> None:
+    """Hausse, reprise et allègement, rapportés à la plus grosse semaine ordinaire déjà faite."""
+    peak = 0
+    peaks: dict[date, int] = {}
+    previous: WeekLines | None = None
     for week in weeks:
-        if week.exempt:
+        peaks[week.monday] = peak
+        if week.special:
+            previous = week
             continue
         minutes = training_minutes(week)
         if peak and minutes > peak * RAMP_LIMIT:
-            ramp.append(week.number)
-        # L'effort d'une course n'a pas de durée prévue : sa semaine paraît trop légère pour
-        # servir de référence à la suivante.
-        if all(x.sport != Sport.RACE for x in week.lines):
-            peak = max(peak, minutes)
-
-    checks = [
-        Check("minimum", not low, "Au moins 2 natations, 2 vélos et 3 courses à pied", low),
-        Check("hard_day", not twice, "Jamais deux séances dures le même jour", sorted(twice)),
-        Check("hard_row", not in_a_row, "Jamais deux jours durs de suite", sorted(in_a_row)),
-        Check("double", not same_sport, "Un doublé mélange deux sports", sorted(same_sport)),
-        Check("ramp", not ramp, "Charge en hausse de 10 % au plus", ramp),
-        Check("empty", not empty, "Une séance ou une récupération chaque jour", sorted(empty)),
-    ]
-    if rest_days:
-        checks.append(
-            Check("rest", not no_rest, "Un jour de récupération par semaine", sorted(no_rest))
+            broken["ramp"].add(week.number)
+        heavy = [m for m in sides if m.weight in HEAVY]
+        before = previous and any(_near(previous, m, 0, NO_HARD[m.weight]) for m in heavy)
+        still = any(_near(week, m, 0, NO_HARD[m.weight]) for m in heavy)
+        if before and not still and peak and minutes > peak * RESUME_LIMIT:
+            broken["resume"].add(week.number)
+        # L'effort d'une course n'a pas de durée prévue, et un dossard fait baisser ses abords :
+        # ces semaines paraissent trop légères pour servir de référence aux suivantes.
+        raced = any(x.sport == Sport.RACE for x in week.lines)
+        lowered = any(
+            _near(week, m, LEAD[m.weight], NO_HARD[m.weight]) for m in sides if m.weight != "light"
         )
-    return checks
+        if not raced and not lowered:
+            peak = max(peak, minutes)
+        previous = week
+    for mark in sides:
+        if mark.weight not in HEAVY:
+            continue
+        days = [mark.date - timedelta(days=gap) for gap in range(1, 8)]
+        inside = [w for w in weeks if w.monday <= days[-1] + timedelta(days=6) and not w.special]
+        reference = peaks[inside[-1].monday] if inside else 0
+        ordinary = [d for d in days if any(0 <= (d - w.monday).days < 7 for w in inside)]
+        total = sum(x.duration for d in ordinary for x in _training(by_day.get(d, [])))
+        if reference and total > reference * TAPER_LIMIT + 1:
+            broken["taper"].update(
+                w.number for w in inside if any(0 <= (d - w.monday).days < 7 for d in days)
+            )
+
+
+def _check_shocks(weeks, marks, broken) -> None:
+    """Un week-end choc se reconnaît à deux sorties longues du même sport dans la semaine."""
+    last: date | None = None
+    for index, week in enumerate(weeks):
+        longs = [x for x in week.lines if x.role in (Role.RUN_LONG, Role.BIKE_LONG)]
+        double = [n for n in Counter(x.role for x in longs).values() if n > 1]
+        if not double:
+            continue
+        ahead = [
+            m
+            for m in marks
+            if m.weekend and m.weight in HEAVY and (m.date - week.monday).days - 6 >= 21
+        ]
+        total = sum(x.duration for x in longs)
+        following = weeks[index + 1] if index + 1 < len(weeks) else None
+        calmer = (
+            following is None
+            or following.light
+            or suspended(following, marks)
+            or following.phase == Phase.TAPER
+        )
+        fits = any(total <= m.weekend for m in ahead)
+        if not fits or not calmer or (last and (week.monday - last).days < 14):
+            broken["shock"].add(week.number)
+        last = week.monday

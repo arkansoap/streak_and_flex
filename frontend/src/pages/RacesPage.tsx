@@ -29,8 +29,15 @@ export function RacesPage() {
         <Link to="/entrainement/dossards/nouveau" className="btn btn-primary">
           + Ajouter un dossard
         </Link>
+        {all.length > 0 && (
+          <Link to="/entrainement/nouveau" className="btn">
+            Voir l'effet sur un plan
+          </Link>
+        )}
       </div>
-      <p className="muted small">Le plan en cours ne tient pas encore compte des dossards.</p>
+      <p className="muted small">
+        L'assistant en tient compte quand il construit un plan. Un plan déjà créé ne change pas quand tu modifies un dossard ici.
+      </p>
 
       {all.length === 0 && (
         <div className="empty">

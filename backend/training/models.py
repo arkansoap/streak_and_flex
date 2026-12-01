@@ -24,13 +24,20 @@ class RaceKind(models.TextChoices):
     RUN10 = "run10", "10 km"
     HALF = "half", "Semi-marathon"
     MARATHON = "marathon", "Marathon"
+    LONG_ROAD = "long_road", "Ultra sur route"
     TRAIL = "trail", "Trail"
+    ULTRA = "ultra", "Ultra-trail"
+    TRI_XS = "tri_xs", "Triathlon XS"
     TRI_S = "tri_s", "Triathlon S"
     TRI_M = "tri_m", "Triathlon M"
+    TRI_HALF = "tri_half", "Triathlon half"
     TRI_L = "tri_l", "Triathlon L"
+    TRI_XL = "tri_xl", "Triathlon XL"
+    TRI_XXL = "tri_xxl", "Triathlon XXL"
 
 
-TRIATHLONS = {RaceKind.TRI_S, RaceKind.TRI_M, RaceKind.TRI_L}
+LONG_TRIATHLONS = (RaceKind.TRI_HALF, RaceKind.TRI_L, RaceKind.TRI_XL, RaceKind.TRI_XXL)
+TRIATHLONS = {RaceKind.TRI_XS, RaceKind.TRI_S, RaceKind.TRI_M, *LONG_TRIATHLONS}
 
 
 class Phase(models.TextChoices):

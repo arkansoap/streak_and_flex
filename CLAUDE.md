@@ -53,9 +53,10 @@ si uv se plaint d'un venv étranger.
   par le front (`hooks/useAutoSync.ts`), bouton Synchroniser conservé pour la forcer ; toute
   synchronisation passe par `agenda.services.sync_all` (verrou : une à la fois). Client REST
   maison dans `agenda/google.py`, testé avec `httpx.MockTransport` ; pas de SDK Google.
-- Entraînement (`backend/training/`, docs/TRAINING.md) : le plan est construit par `builder.py`
-  (fonctions pures, déterministes, sans IA) et jugé par `checks.py`, qui ne partage pas son
-  code : ne jamais faire importer l'un par l'autre. Suivi dans `services.py` ; une validation
+- Entraînement (`backend/training/`, docs/TRAINING.md) : le plan est construit par `season.py`,
+  `layout.py` et `builder.py` (fonctions pures, déterministes, sans IA) et jugé par `checks.py`, qui
+  ne partage pas leur code ni leurs chiffres : ne jamais faire importer l'un par l'autre. Le nombre
+  de séances (3 à 15) est un résultat, jamais une réponse ; 2/2/3 est un objectif, pas un refus. Suivi dans `services.py` ; une validation
   peut améliorer la coche du streak, jamais la baisser.
 - Banque de séances (`training/blocks.py`, `catalog.py`, `bank.py`) : une séance est une suite de
   blocs ; durée, difficulté et texte s'en déduisent côté serveur, jamais dans le front. Une clé de

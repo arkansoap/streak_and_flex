@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from . import library
-from .models import Race
+from .models import Race, RaceKind
 
 MAIN_GAP_WEEKS = 24
 HUGE_GAP_WEEKS = 12
@@ -48,15 +48,15 @@ PROFILES: dict[str, Profile] = {
         7,
         "2 à 3 semaines avec la sortie longue adaptée",
         "4 jours allégés de moitié",
-        "2 jours de repos, puis une semaine facile",
+        "2 jours de repos, 5 jours faciles, séances dures dès le 8e jour",
     ),
     Weight.BIG: Profile(
         6,
         14,
-        17,
+        21,
         "4 à 6 semaines avec la sortie longue et une séance de qualité adaptées",
         "10 à 14 jours allégés",
-        "3 jours de repos, puis 2 semaines faciles",
+        "3 jours de repos, 2 semaines faciles, séances dures dès la 4e",
     ),
     Weight.HUGE: Profile(
         12,
@@ -64,7 +64,7 @@ PROFILES: dict[str, Profile] = {
         35,
         "10 à 12 semaines de préparation propre",
         "2 semaines allégées",
-        "1 semaine sans courir, puis 4 semaines de reprise",
+        "1 semaine sans courir, 4 semaines de reprise, séances dures dès la 6e",
     ),
 }
 
@@ -96,6 +96,19 @@ FORMS = {
 
 
 # --- Poids ----------------------------------------------------------------------------
+
+
+def kind_of(race: Race) -> str:
+    """Le type de course que connaissent le constructeur et la banque."""
+    if race.discipline == Discipline.TRAIL:
+        return RaceKind.ULTRA if is_ultra(race) else RaceKind.TRAIL
+    if race.form != Form.OTHER:
+        return RaceKind(race.form)
+    if race.distance_km <= 15:
+        return RaceKind.RUN10
+    if race.distance_km <= 30:
+        return RaceKind.HALF
+    return RaceKind.MARATHON if race.distance_km < 75 else RaceKind.LONG_ROAD
 
 
 def km_effort(race: Race) -> float | None:

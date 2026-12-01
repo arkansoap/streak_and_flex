@@ -101,12 +101,18 @@ class References:
     ftp: int | None = None
     race_kind: str = ""
     goal: float | None = None
+    race_km: float | None = None
+
+    @property
+    def race_distance(self) -> float | None:
+        """Distance de la course à pied visée ; inconnue en trail et en triathlon."""
+        return self.race_km or DISTANCES.get(self.race_kind)
 
     def run_pace(self, zone: str) -> float:
         """Secondes par kilomètre."""
         pace = self.run_10k / 10 if self.run_10k else DEFAULT_10K_PACE
         if zone == "race":
-            distance = DISTANCES.get(self.race_kind)
+            distance = self.race_distance
             if distance and self.goal:
                 return self.goal / distance
             return predict(pace * 10, 10, distance or 21.0975) / (distance or 21.0975)
@@ -124,7 +130,7 @@ class References:
         """L'allure si on la connaît, sinon le ressenti."""
         item = ZONES[sport][zone]
         if sport == Sport.RUN and zone not in ("hill", "stride"):
-            if zone == "race" and self.goal and self.race_kind in DISTANCES:
+            if zone == "race" and self.goal and self.race_distance:
                 return f"{format_pace(self.run_pace(zone))}/km"
             if self.run_10k:
                 if zone == "easy":

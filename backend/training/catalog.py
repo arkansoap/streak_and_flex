@@ -12,11 +12,14 @@ Thibault (`Template.origin`) y sont accrochés.
 from __future__ import annotations
 
 from .blocks import Block, Entry, Kind
-from .models import TRIATHLONS, Phase, RaceKind, Role
+from .models import LONG_TRIATHLONS, TRIATHLONS, Phase, RaceKind, Role
 
 BASE, DEV, SPE, TAP = Phase.BASE, Phase.DEVELOP, Phase.SPECIFIC, Phase.TAPER
 TRI = sorted(TRIATHLONS)
+LONG_TRI = list(LONG_TRIATHLONS)
 ROAD = [RaceKind.RUN10, RaceKind.HALF, RaceKind.MARATHON]
+TRAILS = [RaceKind.TRAIL, RaceKind.ULTRA]
+VERY_LONG = [RaceKind.ULTRA, RaceKind.LONG_ROAD]
 
 
 def effort(value, zone, unit="min", to=None, note="", sport="") -> Block:
@@ -242,35 +245,35 @@ RUN_QUALITY = [
         "3 km à allure marathon",
         [SPE],
         reps(2, 3, "km", "race", 3, "min", to=4),
-        races=[RaceKind.MARATHON],
+        races=[RaceKind.MARATHON, RaceKind.LONG_ROAD],
     ),
     run(
         "mar-2",
         "2 km à allure semi",
         [SPE],
         reps(3, 2, "km", "half", 2, "min", to=5),
-        races=[RaceKind.MARATHON],
+        races=[RaceKind.MARATHON, RaceKind.LONG_ROAD],
     ),
     run(
         "mar-8",
         "8 min à allure semi",
         [SPE],
         reps(3, 8, "min", "half", 2, "min", to=5),
-        races=[RaceKind.MARATHON],
+        races=[RaceKind.MARATHON, RaceKind.LONG_ROAD],
     ),
     run(
         "mar-5",
         "5 km à allure marathon",
         [SPE],
         reps(2, 5, "km", "race", 4, "min", to=3),
-        races=[RaceKind.MARATHON],
+        races=[RaceKind.MARATHON, RaceKind.LONG_ROAD],
     ),
     run(
         "trail-5",
         "5 min en côte",
         [SPE],
         reps(4, 5, "min", "hill", 3, "min", to=7, note="descente souple"),
-        races=[RaceKind.TRAIL],
+        races=TRAILS,
         gear=["hill"],
     ),
     run(
@@ -278,7 +281,7 @@ RUN_QUALITY = [
         "10 min en côte",
         [SPE],
         reps(2, 10, "min", "hill", 4, "min", to=4, note="descente souple"),
-        races=[RaceKind.TRAIL],
+        races=TRAILS,
         gear=["hill"],
     ),
     run(
@@ -286,7 +289,7 @@ RUN_QUALITY = [
         "8 min à allure semi, en terrain vallonné",
         [SPE],
         reps(2, 8, "min", "half", 2, "min", to=5),
-        races=[RaceKind.TRAIL],
+        races=TRAILS,
     ),
     run(
         "tri-10",
@@ -378,7 +381,7 @@ RUN_OTHER = [
         "Sortie longue trail",
         [effort(45, "easy", to=240, note="avec du dénivelé, marche dans les pentes raides")],
         [DEV, SPE],
-        [RaceKind.TRAIL],
+        TRAILS,
         ["hill"],
     ),
     Entry(
@@ -923,6 +926,169 @@ STRENGTH = [
     ),
 ]
 
+# Longues distances : ultra, triathlons du half au XXL, week-ends chocs. Aucune source pour le
+# détail des séries ; les thèmes viennent d'articles d'entraînement (30/11/2026).
+LONG_DISTANCE = [
+    Entry(
+        "ultra-long",
+        Role.RUN_LONG,
+        "Sortie très longue",
+        [effort(90, "easy", to=420, note="allure de course, marche dès que la pente raidit")],
+        [DEV, SPE],
+        [RaceKind.ULTRA],
+        ["hill"],
+    ),
+    run(
+        "ultra-hike",
+        "Marche rapide en côte",
+        [BASE, DEV, SPE],
+        reps(3, 6, "min", "hill", 3, "min", to=8, note="en marchant fort, descente souple"),
+        races=[RaceKind.ULTRA],
+        gear=["hill"],
+    ),
+    run(
+        "ultra-descent",
+        "Descentes",
+        [DEV, SPE],
+        reps(4, 3, "min", "marathon", 3, "min", to=10, note="en descente, pas courts et relâchés"),
+        races=TRAILS,
+        gear=["hill"],
+    ),
+    run(
+        "ultra-climb",
+        "Longues côtes",
+        [DEV, SPE],
+        reps(2, 12, "min", "hill", 5, "min", to=4, note="course ou marche, effort constant"),
+        races=[RaceKind.ULTRA],
+        gear=["hill"],
+    ),
+    Entry(
+        "ultra-fuel",
+        Role.RUN_LONG,
+        "Sortie longue avec ravitaillement",
+        [effort(75, "easy", to=300, note="mange et bois comme en course, toutes les 30 min")],
+        [DEV, SPE],
+        VERY_LONG,
+    ),
+    Entry(
+        "ultra-night",
+        Role.RUN_LONG,
+        "Sortie longue de nuit",
+        [effort(60, "easy", to=240, note="à la frontale, avec le matériel de la course")],
+        [SPE],
+        VERY_LONG,
+    ),
+    Entry(
+        "ultra-technical",
+        Role.RUN_LONG,
+        "Sortie longue, terrain technique",
+        [effort(60, "easy", to=240, note="sentiers techniques, regarde loin devant")],
+        [DEV, SPE],
+        TRAILS,
+        ["hill"],
+    ),
+    Entry(
+        "ultra-tired",
+        Role.RUN_EASY,
+        "Footing jambes fatiguées",
+        [effort(35, "easy", to=120, note="très souple, pour courir sur la fatigue")],
+        [DEV, SPE],
+        VERY_LONG,
+    ),
+    Entry(
+        "tri-bike-race",
+        Role.BIKE_LONG,
+        "Vélo très long à allure course",
+        [
+            effort(45, "endurance", to=120),
+            reps(2, 20, "min", "race", 10, "min", value_max=60, to=3),
+            effort(15, "easy", to=30),
+        ],
+        [SPE],
+        LONG_TRI,
+    ),
+    Entry(
+        "tri-brick-long",
+        Role.BIKE_LONG,
+        "Long enchaînement",
+        [
+            effort(75, "endurance", to=270),
+            effort(20, "easy", to=60, sport="run", note="dès la descente du vélo"),
+        ],
+        [DEV, SPE],
+        LONG_TRI,
+    ),
+    Entry(
+        "tri-brick-race",
+        Role.BIKE_LONG,
+        "Enchaînement à allure course",
+        [
+            effort(30, "endurance", to=75),
+            reps(2, 15, "min", "race", 5, "min", value_max=45),
+            effort(10, "marathon", to=15, sport="run", note="à l'allure prévue en course"),
+            effort(5, "easy", to=30, sport="run"),
+        ],
+        [SPE],
+        LONG_TRI,
+    ),
+    Entry(
+        "tri-fuel",
+        Role.BIKE_LONG,
+        "Vélo long avec ravitaillement",
+        [effort(75, "endurance", to=360, note="mange et bois comme en course, toutes les 20 min")],
+        [DEV, SPE],
+        LONG_TRI,
+    ),
+    swim(
+        "long-race",
+        "Natation longue distance",
+        effort(600, "steady", "m", to=3800, note="à l'allure de la course, sans s'arrêter"),
+        warm=warm_fifties,
+        drills=drill("crawl tête hors de l'eau", to=4),
+        phases=[DEV, SPE],
+        races=LONG_TRI,
+    ),
+    Entry(
+        "tri-long-run",
+        Role.RUN_LONG,
+        "Sortie longue, fin à allure course",
+        [effort(50, "easy", to=120), effort(10, "marathon", to=45, note="allure du jour J")],
+        [SPE],
+        LONG_TRI,
+    ),
+    # Posées par le constructeur dans les semaines de choc, jamais proposées ailleurs.
+    Entry(
+        "choc-run-1",
+        Role.RUN_LONG,
+        "Week-end choc, jour 1",
+        [effort(60, "easy", to=480, note="terrain et allure de la course")],
+        usage="manual",
+    ),
+    Entry(
+        "choc-run-2",
+        Role.RUN_LONG,
+        "Week-end choc, jour 2",
+        [effort(45, "easy", to=420, note="très souple, marche autant que tu veux")],
+        usage="manual",
+        hard=False,
+    ),
+    Entry(
+        "choc-tri-1",
+        Role.BIKE_LONG,
+        "Week-end choc, jour 1",
+        [effort(60, "endurance", to=420), effort(10, "easy", to=40, sport="run")],
+        usage="manual",
+    ),
+    Entry(
+        "choc-tri-2",
+        Role.BIKE_LONG,
+        "Week-end choc, jour 2",
+        [effort(45, "easy", to=300), effort(10, "easy", to=60, sport="run", note="très souple")],
+        usage="manual",
+        hard=False,
+    ),
+]
+
 ENTRIES: list[Entry] = [
     *RUN_QUALITY,
     *RUN_OTHER,
@@ -931,6 +1097,7 @@ ENTRIES: list[Entry] = [
     *BRICKS,
     *SWIM,
     *STRENGTH,
+    *LONG_DISTANCE,
 ]
 BY_KEY = {entry.key: entry for entry in ENTRIES}
 

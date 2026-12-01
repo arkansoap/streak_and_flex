@@ -357,7 +357,20 @@ export type TaskPatch = Partial<TaskInput> & { done?: boolean };
 export type CoreSport = "swim" | "bike" | "run";
 export type Sport = CoreSport | "strength" | "recovery" | "race";
 export type Phase = "base" | "develop" | "specific" | "taper" | "race" | "recover";
-export type RaceKind = "run10" | "half" | "marathon" | "trail" | "tri_s" | "tri_m" | "tri_l";
+export type RaceKind =
+  | "run10"
+  | "half"
+  | "marathon"
+  | "long_road"
+  | "trail"
+  | "ultra"
+  | "tri_xs"
+  | "tri_s"
+  | "tri_m"
+  | "tri_half"
+  | "tri_l"
+  | "tri_xl"
+  | "tri_xxl";
 export type SessionRole =
   | "run_long"
   | "run_quality"
@@ -380,17 +393,12 @@ export interface FixedSlot {
 }
 
 export interface BriefDay {
-  sessions: number;
   minutes: number;
+  /** Séances au plus ce jour-là. `null` : seul le temps limite. */
+  limit: number | null;
   fixed: FixedSlot[];
   /** Streaks hebdomadaires déjà planifiés ce jour-là : pour information, l'API ne le relit pas. */
   busy?: string[];
-}
-
-export interface SideRace {
-  date: string;
-  kind: RaceKind;
-  name: string;
 }
 
 /** Les réponses de l'assistant : mêmes réponses, même plan, en aperçu comme à la création. */
@@ -399,12 +407,10 @@ export interface TrainingBrief {
   goal: string;
   start: string;
   weeks: number;
-  race_kind: RaceKind | "";
-  race_date: string | null;
-  race_name: string;
-  goal_time: string;
+  /** Le dossard principal ; `null` : plan d'entretien. Les autres dossards s'ajoutent d'eux-mêmes. */
+  race_id: number | null;
+  with_maybe: boolean;
   ref_10k: string;
-  side_races: SideRace[];
   days: BriefDay[];
   rest_day: number;
   /** `Record<CoreSport, number>` : un objet avec exactement une clé par sport. */
@@ -421,6 +427,8 @@ export interface PlanCheck {
   ok: boolean;
   text: string;
   weeks: number[];
+  /** Un objectif se tient quand le temps le permet ; une règle ne se trahit jamais. */
+  goal: boolean;
 }
 
 /** Ce qu'une séance d'aperçu et une séance enregistrée ont en commun. */
@@ -453,6 +461,8 @@ export interface PlanPreview {
   weeks: DraftWeek[];
   checks: PlanCheck[];
   advice: string[];
+  /** Les dossards dont l'aperçu tient compte. */
+  marks: { date: string; name: string; weight: RaceWeight; main: boolean }[];
 }
 
 export interface TrainingSession extends SessionCore {

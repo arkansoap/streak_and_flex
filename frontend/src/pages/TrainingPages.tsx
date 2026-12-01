@@ -140,7 +140,7 @@ function WeekLink({ to, disabled, label, children }: { to: number; disabled: boo
   );
 }
 
-/** Le minimum 2/2/3 de la semaine, le volume et ce qui est fait. Tout est calculé par le serveur. */
+/** L'objectif 2/2/3 de la semaine, le volume et ce qui est fait. Tout est calculé par le serveur. */
 function WeekCounts({ week }: { week: TrainingWeek }) {
   const gaps = CORE_SPORTS.filter((sport) => week.missing[sport]);
   return (
@@ -161,10 +161,10 @@ function WeekCounts({ week }: { week: TrainingWeek }) {
       </ul>
       {gaps.length > 0 && (
         <p className="notice notice-warning small">
-          Sous le minimum : il manque {gaps.map((sport) => `${week.missing[sport]} × ${SPORTS[sport].label.toLowerCase()}`).join(", ")}.
+          Sous l'objectif 2/2/3 : il manque {gaps.map((sport) => `${week.missing[sport]} × ${SPORTS[sport].label.toLowerCase()}`).join(", ")}.
         </p>
       )}
-      {week.exempt && <p className="muted small">Le minimum hebdomadaire est suspendu cette semaine.</p>}
+      {week.exempt && <p className="muted small">L'objectif 2/2/3 est suspendu cette semaine.</p>}
     </>
   );
 }
@@ -264,17 +264,21 @@ export function VolumeBar({ minutes, peak, light }: { minutes: number; peak: num
 }
 
 export function Checks({ checks }: { checks: PlanCheck[] }) {
-  const broken = checks.filter((check) => !check.ok);
+  const rules = checks.filter((check) => !check.goal);
+  const broken = rules.filter((check) => !check.ok);
+  const unmet = checks.filter((check) => check.goal && !check.ok);
   return (
     <details className="panel section" open={broken.length > 0}>
       <summary>
-        {broken.length === 0 ? `✓ Les ${checks.length} règles sont tenues` : `⚠ ${broken.length} règle${broken.length > 1 ? "s" : ""} à regarder`}
+        {broken.length === 0 ? `✓ Les ${rules.length} règles sont tenues` : `⚠ ${broken.length} règle${broken.length > 1 ? "s" : ""} à regarder`}
+        {unmet.length > 0 && <span className="muted small"> · un objectif pas toujours tenu</span>}
       </summary>
       <ul className="plain checks">
         {checks.map((check) => (
-          <li key={check.code} className={check.ok ? "muted" : "check-broken"}>
-            {check.ok ? "✓" : "⚠"} {check.text}
-            {!check.ok && ` — semaine${check.weeks.length > 1 ? "s" : ""} ${check.weeks.join(", ")}`}
+          <li key={check.code} className={check.ok || check.goal ? "muted" : "check-broken"}>
+            {check.ok ? "✓" : check.goal ? "ℹ" : "⚠"} {check.goal && "Objectif : "}
+            {check.text}
+            {!check.ok && ` — ${check.goal ? "pas tenu " : ""}semaine${check.weeks.length > 1 ? "s" : ""} ${check.weeks.join(", ")}`}
           </li>
         ))}
       </ul>

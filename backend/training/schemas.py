@@ -24,30 +24,26 @@ class FixedSlotIn(Schema):
 
 
 class DayIn(Schema):
-    sessions: int = Field(..., ge=0, le=2)
+    """Temps disponible un jour. `limit` : séances au plus ce jour-là, vide s'il n'y en a pas."""
+
     minutes: Minutes
-    fixed: list[FixedSlotIn] = Field([], max_length=2)
-
-
-class SideRaceIn(Schema):
-    date: Date
-    kind: RaceKind
-    name: str = Field("", max_length=80)
+    limit: int | None = Field(None, ge=0, le=4)
+    fixed: list[FixedSlotIn] = Field([], max_length=3)
 
 
 class BriefIn(Schema):
-    """Réponses de l'assistant. Sert à l'aperçu et à la création : mêmes réponses, même plan."""
+    """
+    Réponses de l'assistant. Sert à l'aperçu et à la création : mêmes réponses, mêmes dossards,
+    même plan. `race_id` : le dossard principal, vide pour un plan d'entretien.
+    """
 
     title: str = Field("", max_length=120)
     goal: str = Field("", max_length=200)
     start: Date
     weeks: int = Field(8, ge=1, le=60)
-    race_kind: RaceKind | Literal[""] = ""
-    race_date: Date | None = None
-    race_name: str = Field("", max_length=80)
-    goal_time: str = Field("", max_length=12)
+    race_id: int | None = None
+    with_maybe: bool = False
     ref_10k: str = Field("", max_length=12)
-    side_races: list[SideRaceIn] = Field([], max_length=12)
     days: list[DayIn] = Field(..., min_length=7, max_length=7)
     rest_day: int = Field(0, ge=0, le=6)
     minutes: dict[CoreSport, Annotated[int, Field(ge=0, le=3000)]]
@@ -71,6 +67,7 @@ class CheckOut(Schema):
     ok: bool
     text: str
     weeks: list[int]
+    goal: bool
 
 
 class DraftSessionOut(Schema):
@@ -95,10 +92,20 @@ class DraftWeekOut(Schema):
     sessions: list[DraftSessionOut]
 
 
+class DraftMarkOut(Schema):
+    """Un dossard pris en compte par l'aperçu."""
+
+    date: Date
+    name: str
+    weight: Race.Weight
+    main: bool
+
+
 class PreviewOut(Schema):
     weeks: list[DraftWeekOut]
     checks: list[CheckOut]
     advice: list[str]
+    marks: list[DraftMarkOut]
 
 
 class SessionOut(Schema):

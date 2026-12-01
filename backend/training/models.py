@@ -138,6 +138,12 @@ class Week(models.Model):
     state = models.JSONField(
         default=dict, blank=True, help_text="État du constructeur après elle, pour continuer."
     )
+    inputs = models.JSONField(
+        default=dict, blank=True, help_text="Empreintes des réglages et dossards qui l'ont faite."
+    )
+    declined = models.CharField(
+        max_length=64, blank=True, help_text="Empreinte de la proposition écartée."
+    )
 
     class Meta:
         ordering = ["number"]

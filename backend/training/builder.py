@@ -387,16 +387,30 @@ class _Planner:
         )
 
     def _follow_what_was_done(self, past: list[PastWeek], today: date) -> None:
-        since = monday_of(today) - timedelta(weeks=3)
-        judged = [w for w in past if w.judged and since <= w.monday < monday_of(today)]
-        planned = sum(w.planned for w in judged)
-        if not planned:
+        """
+        Redescend le niveau si les quatre dernières semaines n'ont pas porté la charge qu'il
+        suppose. La meilleure compte : une semaine ratée parmi des semaines faites ne change rien,
+        et un niveau déjà redescendu ne redescend pas une seconde fois.
+        """
+        this_monday = monday_of(today)
+        recent = [
+            w
+            for w in past
+            if this_monday - timedelta(weeks=4) <= w.monday < this_monday
+            and w.phase in BUILDING
+            and not w.light
+            and not self.season.disturbed(w.monday)
+        ]
+        base = sum(self.brief.minutes.values())
+        if not base or not any(w.judged for w in recent):
             return
-        ratio = sum(w.minutes for w in judged) / planned
-        if ratio < 0.85:
-            self.state.level *= max(0.6, ratio)
-            long = [s.duration for w in judged for s in w.sessions if s.role == Role.RUN_LONG]
-            self.state.long = max([self._first_long() * 0.8, *(d * min(1, ratio) for d in long)])
+        done = max(w.minutes for w in recent)
+        level = max(0.5, done / base * GROWTH)
+        if level < self.state.level * 0.87:
+            self.state.long = max(
+                self._first_long() * 0.8, self.state.long * level / self.state.level
+            )
+            self.state.level = level
 
     def run(self, first: date | None = None) -> list[DraftWeek]:
         weeks = [w for w in skeleton(self.brief) if first is None or w.monday >= first]
@@ -928,8 +942,19 @@ class _Planner:
                 continue
             if not chosen:
                 return
-            # Les séances en plus, puis les plus courtes ; un créneau fixe en dernier.
-            droppable = sorted(chosen, key=lambda s: (s.fixed, s.hard, not s.extra, s.duration))
+            # Les séances en plus, puis le vélo et la natation (hors triathlon), puis les plus
+            # courtes ; un créneau fixe en dernier.
+            run_first = self.kind not in TRIATHLONS
+            droppable = sorted(
+                chosen,
+                key=lambda s: (
+                    s.fixed,
+                    s.hard,
+                    not s.extra,
+                    run_first and s.sport == Sport.RUN,
+                    s.duration,
+                ),
+            )
             week.sessions.remove(droppable[0])
 
     def _finish(self, week: DraftWeek) -> None:

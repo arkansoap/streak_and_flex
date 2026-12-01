@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import type { SeasonWeek, TrainingPlanDetail } from "../api/types";
+import { ProposalsBanner } from "../components/ProposalsBanner";
 import { useConvertPlan, useCurrentPlan, useSeason } from "../hooks/useTraining";
 import { addDays, formatShort, mondayOf, todayIso } from "../lib/dates";
 import { WEIGHTS } from "../lib/races";
@@ -33,6 +34,7 @@ export function SeasonPage() {
           ) : (
             <ConvertPanel plan={plan} />
           )}
+          <ProposalsBanner />
           <Checks checks={plan.checks} />
           <SeasonList />
         </>
@@ -74,7 +76,7 @@ function ConvertPanel({ plan }: { plan: TrainingPlanDetail }) {
             <label className={`kind ${!restart ? "selected" : ""}`}>
               <input type="radio" name="restart" checked={!restart} onChange={() => setRestart(false)} />
               <span className="kind-label">Garder les huit semaines prévues</span>
-              <span className="kind-hint">Les nouvelles règles s'appliquent ensuite</span>
+              <span className="kind-hint">L'app te propose ensuite de les adapter, semaine par semaine</span>
             </label>
           </div>
           <p className="muted small">

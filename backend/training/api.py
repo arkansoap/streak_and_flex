@@ -3,7 +3,7 @@ Routes /api/training. Les règles sont dans `services`, la construction dans `bu
 contraintes dans `checks` ; ici on charge, on délègue, on sérialise.
 """
 
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 
 from django.http import HttpRequest
 from django.shortcuts import get_object_or_404
@@ -11,8 +11,9 @@ from ninja import Query, Router, Status
 
 from streaks.schemas import Detail
 
-from . import bank, races, services
+from . import bank, proposals, races, services
 from .blocks import Entry
+from .builder import NOT_TRAINING
 from .checks import (
     Mark,
     check_plan,
@@ -22,13 +23,14 @@ from .checks import (
     targets,
     training_minutes,
 )
-from .models import Plan, Race, Result, Session, Week
+from .models import Plan, Race, Result, Role, Session, Week
 from .schemas import (
     BenchmarksIn,
     BriefIn,
     BriefOut,
     ConvertIn,
     CurrentOut,
+    DecisionsIn,
     ImportDraftOut,
     ImportIn,
     LibraryOut,
@@ -36,6 +38,7 @@ from .schemas import (
     PlanOut,
     PlanPatch,
     PreviewOut,
+    ProposalsOut,
     RaceIn,
     RaceOut,
     RacePreviewOut,
@@ -179,6 +182,71 @@ def today(request: HttpRequest):
 def season(request: HttpRequest):
     plan = services.current_plan()
     return {"weeks": services.season_weeks(plan) if plan else []}
+
+
+def _version_out(phase, light: bool, focus: str, rows: list, kept: list) -> dict:
+    mine = {id(s) for s in kept}
+    sessions = sorted(rows, key=lambda s: (s.date, s.time or time.max))
+    return {
+        "phase": phase,
+        "light": light,
+        "focus": focus,
+        "minutes": sum(s.duration for s in rows if s.role not in NOT_TRAINING),
+        "sessions": [
+            {
+                "kept": id(s) in mine,
+                **{
+                    name: getattr(s, name)
+                    for name in "date time sport role title content duration hard".split()
+                },
+            }
+            for s in sessions
+            if s.role != Role.RECOVERY
+        ],
+    }
+
+
+def proposals_out(plan: Plan) -> list[dict]:
+    rows = []
+    for p in proposals.proposals(plan):
+        week, item = p.week, p.drafted
+        rows.append(
+            {
+                "number": week.number,
+                "monday": week.monday,
+                "signature": p.signature,
+                "reasons": p.reasons,
+                "warnings": proposals.broken_rules(plan, p),
+                "current": _version_out(week.phase, week.light, week.focus, p.current, p.kept),
+                "proposed": _version_out(
+                    item.phase, item.light, item.focus, [*p.kept, *p.fresh], p.kept
+                ),
+            }
+        )
+    return rows
+
+
+@router.get(
+    "/proposals",
+    response=ProposalsOut,
+    summary="Semaines détaillées à mettre à jour ; n'écrit rien",
+)
+def list_proposals(request: HttpRequest):
+    plan = services.current_plan()
+    return {"proposals": proposals_out(plan) if plan else []}
+
+
+@router.post(
+    "/proposals",
+    response={200: ProposalsOut, 400: Detail},
+    summary="Prend ou écarte des propositions ; rend celles qui restent",
+)
+def decide_proposals(request: HttpRequest, payload: DecisionsIn):
+    plan = services.current_plan()
+    if plan is None:
+        raise services.TrainingError("Aucun plan en cours.")
+    proposals.decide(plan, [choice.dict() for choice in payload.choices])
+    return {"proposals": proposals_out(plan)}
 
 
 @router.get("/plans", response=list[PlanOut], summary="Plans en cours ou archivés")

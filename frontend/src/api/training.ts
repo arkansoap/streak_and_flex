@@ -8,6 +8,8 @@ import type {
   PlanPatch,
   PlanPreview,
   PlanSettings,
+  Proposal,
+  ProposalChoice,
   Race,
   RaceInput,
   RaceList,
@@ -78,3 +80,7 @@ export const saveSettings = (planId: number, settings: PlanSettings) =>
   api<PlanSettings>(`/training/plans/${planId}/settings`, { method: "PUT", json: settings });
 export const convertPlan = (planId: number, restart: boolean) =>
   api<TrainingPlanDetail>(`/training/plans/${planId}/convert`, { method: "POST", json: { restart } });
+
+export const getProposals = () => api<{ proposals: Proposal[] }>("/training/proposals");
+export const decideProposals = (choices: ProposalChoice[]) =>
+  api<{ proposals: Proposal[] }>("/training/proposals", { method: "POST", json: { choices } });

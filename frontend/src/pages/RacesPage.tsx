@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import type { Race } from "../api/types";
+import { ProposalsBanner } from "../components/ProposalsBanner";
 import { RaceAlerts, RaceCost, WeightBadge } from "../components/RaceWeight";
 import { useDeleteRace, useRaces } from "../hooks/useTraining";
 import { formatDay, formatLong } from "../lib/dates";
@@ -36,8 +37,9 @@ export function RacesPage() {
         )}
       </div>
       <p className="muted small">
-        Le plan suit tes dossards dans les semaines à venir. Les semaines déjà détaillées ne changent pas quand tu en modifies un.
+        Le plan suit tes dossards. Pour les semaines déjà détaillées, l'app te propose la mise à jour et rien ne change sans ton accord.
       </p>
+      <ProposalsBanner />
 
       {all.length === 0 && (
         <div className="empty">

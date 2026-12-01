@@ -716,3 +716,35 @@ export interface RaceList {
   races: Race[];
   forms: RaceForm[];
 }
+
+/* --- Propositions --- */
+
+/** `kept` : validée ou retouchée, la nouvelle version la garde. */
+export interface ProposedSession extends SessionCore {
+  kept: boolean;
+}
+
+export interface ProposedVersion {
+  phase: Phase;
+  light: boolean;
+  focus: string;
+  minutes: number;
+  sessions: ProposedSession[];
+}
+
+/** Une semaine à mettre à jour. `signature` se renvoie telle quelle avec la décision. */
+export interface Proposal {
+  number: number;
+  monday: string;
+  signature: string;
+  reasons: string[];
+  warnings: string[];
+  current: ProposedVersion;
+  proposed: ProposedVersion;
+}
+
+export interface ProposalChoice {
+  monday: string;
+  signature: string;
+  accept: boolean;
+}

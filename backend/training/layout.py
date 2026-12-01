@@ -144,7 +144,7 @@ def week_items(
     swim, bike, run = (EASY_ROLE[s] for s in (Sport.SWIM, Sport.BIKE, Sport.RUN))
     if easy_only:
         core = [Item(r) for r in (swim, bike, run, run, swim, bike, run)]
-    elif kind in TRIATHLONS or not kind:
+    elif kind in TRIATHLONS:
         core = [
             Item(Role.BIKE_LONG),
             Item(Role.RUN_LONG, hard=True),
@@ -171,7 +171,7 @@ def week_items(
     items = core[:count]
     total = Counter(i.sport for i in items)
     small = Counter(i.sport for i in items if i.role in EASY_ROLE.values())
-    lead = {Sport.RUN} if kind and kind not in TRIATHLONS else set(IDEAL_MINUTES)
+    lead = set(IDEAL_MINUTES) if kind in TRIATHLONS else {Sport.RUN}
 
     most_runs = runs if no_more_runs else 9 if double else 6
 

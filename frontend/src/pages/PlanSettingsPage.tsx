@@ -50,7 +50,7 @@ function Form({ planId, initial }: { planId: number; initial: PlanSettings }) {
   return (
     <form className="form builder" onSubmit={submit}>
       <h1>Réglages du plan</h1>
-      <p className="muted small">Ils s'appliquent aux semaines pas encore détaillées ; celles qui le sont ne changent pas.</p>
+      <p className="muted small">Ils s'appliquent aux semaines pas encore détaillées. Pour les autres, l'app te proposera la mise à jour : rien ne change sans ton accord.</p>
       <WeekStep settings={settings} patch={patch} />
       <LevelStep settings={settings} patch={patch} />
       <WishStep settings={settings} patch={patch} />

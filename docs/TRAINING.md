@@ -22,8 +22,27 @@ contrat auquel il peut être rattaché : il se modifie librement.
   construite juste après des semaines vécues, elle part de ce qui a été fait (une séance validée suffit
   à juger une semaine : comme prévu 100 %, allégée 70 %, minimum 35 %, sautée 0), sinon du prévu.
 - **Réglages** : disponibilités, volume, envies, modifiables à tout moment. Comme les dossards, ils
-  s'appliquent aux semaines pas encore détaillées.
+  s'appliquent aux semaines pas encore détaillées ; pour les autres, l'app propose (voir plus bas).
 - **Retouches** : `Session.touched` marque ce qui est ajouté, déplacé ou modifié à la main.
+
+### Propositions
+
+L'app n'écrit jamais sur une semaine existante sans accord (`training/proposals.py`). Elle reconstruit
+les semaines détaillées à partir du lundi suivant, et propose celles qui seraient différentes, avec
+avant et après. On choisit semaine par semaine.
+
+- **Quand** : un dossard ou un réglage a changé (`Week.inputs` garde leurs empreintes), ou ce qui a été
+  fait. Dans ce dernier cas, un petit écart n'est pas proposé : il faut une phase, une course, deux
+  séances ou plus de 10 % de durée (25 min au moins) de différence.
+- **Ce qui a été fait** : le niveau ne redescend que si la meilleure des quatre dernières semaines
+  ordinaires est nettement sous la charge supposée (13 %). Une semaine ratée parmi d'autres n'y suffit
+  pas ; sans aucune validation, rien ne redescend.
+- **Jamais concernés** : le passé, la semaine en cours, les séances validées ou retouchées. La nouvelle
+  version garde ces dernières, chacune à la place de son équivalente. Si une règle ne tient plus à cause
+  d'elles, c'est signalé.
+- **Décision** : elle porte l'empreinte de ce qui a été vu ; si la proposition a changé entre-temps, rien
+  n'est écrit. Une proposition écartée (`Week.declined`) ne revient que si elle change, et les semaines
+  suivantes se calculent d'après celle qui est gardée.
 
 Un plan d'avant, avec une date de fin, reste lisible et se convertit depuis la Saison : soit les
 nouvelles règles dès le lundi suivant, soit les huit semaines prévues sont gardées. Le passé, la semaine
@@ -221,9 +240,9 @@ validé peut être supprimé. Les réglages sont dans `Plan.brief`.
 - `backend/training/` : `models.py`, `library.py` (chronos), `blocks.py` (blocs, intensités),
   `catalog.py` (séances d'origine), `importer.py` (texte collé), `bank.py` (règles de la banque),
   `races.py` (dossards), `season.py` (ce que les dossards imposent), `layout.py`
-  (quelles séances, quels jours), `builder.py` (semaines, durées, contenu), `checks.py` (contrôle), `services.py` (règles de suivi), `api.py`.
+  (quelles séances, quels jours), `builder.py` (semaines, durées, contenu), `proposals.py` (mises à jour proposées), `checks.py` (contrôle), `services.py` (règles de suivi), `api.py`.
 - Front : `pages/TrainingPages.tsx` (semaine), `SeasonPage.tsx`,
-  `PlanSettingsPage.tsx`, `components/PlanSteps.tsx` (réglages), `TrainingBuilderPage.tsx`,
+  `PlanSettingsPage.tsx`, `ProposalsPage.tsx`, `components/PlanSteps.tsx` (réglages), `TrainingBuilderPage.tsx`,
   `TrainingLibraryPage.tsx`, `TemplateFormPage.tsx`, `TemplateImportPage.tsx`, `RacesPage.tsx`,
   `RaceFormPage.tsx`, `components/RaceWeight.tsx`, `lib/races.ts`,
   `components/BlockEditor.tsx`, `TemplateEditor.tsx`, `SessionCard.tsx`, `TodayTraining.tsx`,

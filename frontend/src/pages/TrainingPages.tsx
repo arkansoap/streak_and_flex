@@ -11,6 +11,7 @@ import { useState } from "react";
 import { Link, NavLink, Outlet, useNavigate, useSearchParams } from "react-router-dom";
 
 import type { PlanCheck, TrainingPlanDetail, TrainingWeek } from "../api/types";
+import { ProposalsBanner } from "../components/ProposalsBanner";
 import { SessionCard, SessionForm } from "../components/SessionCard";
 import { useContracts } from "../hooks/useContracts";
 import { useStreaks } from "../hooks/useStreaks";
@@ -122,6 +123,8 @@ function WeekView({ plan, week }: { plan: TrainingPlanDetail; week: TrainingWeek
           <span className="badge badge-neutral">{plan.days_to_race === 0 ? "Jour J" : `J-${plan.days_to_race}`}</span>
         )}
       </div>
+
+      <ProposalsBanner />
 
       <div className="panel section">
         <p>

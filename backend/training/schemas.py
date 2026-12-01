@@ -201,6 +201,54 @@ class ConvertIn(Schema):
     restart: bool = True
 
 
+class ProposedSessionOut(Schema):
+    """`kept` : validée ou retouchée, la nouvelle version la garde."""
+
+    date: Date
+    time: Time | None
+    sport: Sport
+    role: Role
+    title: str
+    content: str
+    duration: int
+    hard: bool
+    kept: bool
+
+
+class ProposedVersionOut(Schema):
+    phase: Phase
+    light: bool
+    focus: str
+    minutes: int
+    sessions: list[ProposedSessionOut]
+
+
+class ProposalOut(Schema):
+    """Une semaine à mettre à jour. `signature` se renvoie telle quelle avec la décision."""
+
+    number: int
+    monday: Date
+    signature: str
+    reasons: list[str]
+    warnings: list[str]
+    current: ProposedVersionOut
+    proposed: ProposedVersionOut
+
+
+class ProposalsOut(Schema):
+    proposals: list[ProposalOut]
+
+
+class DecisionIn(Schema):
+    monday: Date
+    signature: str = Field(..., max_length=64)
+    accept: bool
+
+
+class DecisionsIn(Schema):
+    choices: list[DecisionIn] = Field(..., min_length=1, max_length=12)
+
+
 class SeasonRaceOut(Schema):
     date: Date
     name: str

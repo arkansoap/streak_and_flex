@@ -599,6 +599,17 @@ def test_five_runs_do_not_inflate_the_load():
     assert running >= first.minutes * 0.45
 
 
+@pytest.mark.parametrize("minutes", [(80, 60, 30), (150, 120, 60), (300, 200, 90)])
+def test_running_comes_first_without_a_race_too(minutes):
+    """Après la dernière course principale, l'entretien garde la course à pied en tête."""
+    volume = dict(zip((Sport.RUN, Sport.BIKE, Sport.SWIM), minutes, strict=True))
+    for week in build(brief(main=None, horizon=20, minutes=volume)):
+        others = len(week.training) - run_count(week)
+        if not week.light:
+            assert run_count(week) >= min(5, others), week.number
+            assert run_count(week) >= 3, week.number
+
+
 # --- Plan continu -----------------------------------------------------------------------
 
 

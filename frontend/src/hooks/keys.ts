@@ -52,6 +52,7 @@ export const trainingKeys = {
   templatePreview: (input: unknown) => ["training-preview", input] as const,
   races: ["training", "races"] as const,
   season: ["training", "season"] as const,
+  proposals: ["training", "proposals"] as const,
   settings: (planId: number) => ["training", "settings", planId] as const,
   racePreview: (id: number | null, input: unknown) => ["training-race-preview", id, input] as const,
   options: (id: number) => ["training", "options", id] as const,

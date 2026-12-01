@@ -210,3 +210,11 @@ export function useSaveSettings(planId: number) {
 export function useConvertPlan(planId: number) {
   return useMutation({ mutationFn: (restart: boolean) => trainingApi.convertPlan(planId, restart), onSuccess: useInvalidateTraining() });
 }
+
+export function useProposals() {
+  return useQuery({ queryKey: trainingKeys.proposals, queryFn: trainingApi.getProposals });
+}
+
+export function useDecideProposals() {
+  return useMutation({ mutationFn: trainingApi.decideProposals, onSuccess: useInvalidateTraining() });
+}

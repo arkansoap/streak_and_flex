@@ -13,7 +13,9 @@ Règles de l'entraînement : créer un plan, valider une séance, la déplacer, 
 
 from __future__ import annotations
 
-from dataclasses import replace
+import hashlib
+import json
+from dataclasses import asdict, replace
 from datetime import date, time, timedelta
 
 from django.db import transaction
@@ -335,7 +337,7 @@ def create_plan(data: dict) -> Plan:
 # --- Plan continu ---------------------------------------------------------------------
 
 
-def _past_week(week: Week, ref_day: date) -> builder.PastWeek:
+def past_week(week: Week, ref_day: date) -> builder.PastWeek:
     """Une semaine de la base, telle que le constructeur la reprend."""
     sessions, planned, done, judged = [], 0, 0.0, False
     for s in week.sessions.all():
@@ -366,11 +368,11 @@ def _past_week(week: Week, ref_day: date) -> builder.PastWeek:
     )
 
 
-def _horizon(plan: Plan, last: date) -> int:
+def horizon(plan: Plan, last: date) -> int:
     return max(1, (last - plan.start_date).days // 7 + 1)
 
 
-def _last_detailed(plan: Plan) -> date:
+def last_detailed(plan: Plan) -> date:
     """Le lundi de la dernière semaine à détailler : la semaine en cours et les sept suivantes."""
     first = max(plan.start_date, builder.monday_of(today()))
     return first + timedelta(weeks=DETAILED_WEEKS - 1)
@@ -384,15 +386,15 @@ def keep_ahead(plan: Plan) -> bool:
     """
     if not plan.continuous or plan.archived_at:
         return False
-    last = _last_detailed(plan)
-    if plan.weeks.filter(monday=last).exists() and plan.weeks.count() >= _horizon(plan, last):
+    last = last_detailed(plan)
+    if plan.weeks.filter(monday=last).exists() and plan.weeks.count() >= horizon(plan, last):
         return False
     # Verrou : deux ouvertures de l'app en même temps n'ajoutent pas deux fois la même semaine.
     Plan.objects.select_for_update().get(pk=plan.pk)
-    brief = make_brief(plan.brief, plan.start_date, _horizon(plan, last))
+    brief = make_brief(plan.brief, plan.start_date, horizon(plan, last))
     this_monday = builder.monday_of(today())
     existing = {w.monday: w for w in plan.weeks.prefetch_related("sessions")}
-    mondays = [plan.start_date + timedelta(weeks=i) for i in range(_horizon(plan, last))]
+    mondays = [plan.start_date + timedelta(weeks=i) for i in range(horizon(plan, last))]
     phases = {w.monday: w for w in builder.skeleton(brief)}
     for monday in mondays:
         if monday in existing:
@@ -401,7 +403,7 @@ def keep_ahead(plan: Plan) -> bool:
             empty = phases[monday]
             existing[monday] = _save_week(plan, empty, [])
             continue
-        past = [_past_week(w, today()) for m, w in existing.items() if m < monday]
+        past = [past_week(w, today()) for m, w in existing.items() if m < monday]
         for drafted in builder.extend(brief, past, monday, today()):
             if drafted.monday in existing:
                 break
@@ -418,9 +420,22 @@ def _save_week(plan: Plan, item: builder.DraftWeek, sessions: list) -> Week:
         light=item.light,
         focus=item.focus,
         state=item.state,
+        inputs=inputs_of(plan),
     )
-    Session.objects.bulk_create(_from_draft(week, s) for s in sessions)
+    Session.objects.bulk_create(from_draft(week, s) for s in sessions)
     return week
+
+
+def digest(value) -> str:
+    """Empreinte courte et stable d'une valeur : deux empreintes égales, deux valeurs égales."""
+    text = json.dumps(value, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()[:32]
+
+
+def inputs_of(plan: Plan) -> dict:
+    """Ce dont dépendent les semaines : si ça n'a pas changé, il n'y a rien à mettre à jour."""
+    events = [asdict(e) for e in plan_events(plan.start_date)]
+    return {"settings": digest(plan.brief), "races": digest(events)}
 
 
 def season_weeks(plan: Plan) -> list[dict]:
@@ -453,8 +468,8 @@ def season_weeks(plan: Plan) -> list[dict]:
     following = max((w.monday for w in stored), default=first - timedelta(weeks=1))
     following += timedelta(weeks=1)
     if plan.continuous and following <= last:
-        brief = make_brief(plan.brief, plan.start_date, _horizon(plan, last))
-        past = [_past_week(w, today()) for w in stored]
+        brief = make_brief(plan.brief, plan.start_date, horizon(plan, last))
+        past = [past_week(w, today()) for w in stored]
         try:
             drafted = builder.extend(brief, past, following, today())
         except builder.BuilderError as exc:
@@ -522,13 +537,13 @@ def convert(plan: Plan, restart: bool) -> Plan:
     first = builder.monday_of(today()) + timedelta(weeks=1)
     kept = first if restart else first + timedelta(weeks=DETAILED_WEEKS - 1)
     for week in plan.weeks.filter(monday__gte=kept).prefetch_related("sessions"):
-        if not any(_is_mine(s) for s in week.sessions.all()):
+        if not any(is_mine(s) for s in week.sessions.all()):
             week.delete()
     keep_ahead(plan)
     return plan
 
 
-def _is_mine(session: Session) -> bool:
+def is_mine(session: Session) -> bool:
     """Validée, ajoutée, déplacée ou retouchée à la main : l'app n'y touche plus."""
     return (
         session.touched
@@ -558,7 +573,7 @@ def plan_runs(plan: Plan) -> int:
     return (plan.brief or {}).get("runs", 3)
 
 
-def _from_draft(week: Week, s: builder.DraftSession) -> Session:
+def from_draft(week: Week, s: builder.DraftSession) -> Session:
     return Session(
         week=week,
         date=s.date,
@@ -710,8 +725,8 @@ def update_session(session: Session, data: dict) -> Session:
     session.auto, session.touched = False, True
     session.save()
     if target != origin:
-        _keep_days_filled(plan, origin)
-        _keep_days_filled(plan, target)
+        keep_days_filled(plan, origin)
+        keep_days_filled(plan, target)
     return session
 
 
@@ -735,7 +750,7 @@ def add_session(plan: Plan, data: dict) -> Session:
         hard=data.get("hard", False),
         touched=True,
     )
-    _keep_days_filled(plan, session.date)
+    keep_days_filled(plan, session.date)
     return session
 
 
@@ -744,15 +759,15 @@ def delete_session(session: Session) -> None:
     _editable(session)
     plan, day = session.week.plan, session.date
     session.delete()
-    _keep_days_filled(plan, day)
+    keep_days_filled(plan, day)
 
 
-def _keep_days_filled(plan: Plan, day: date) -> None:
+def keep_days_filled(plan: Plan, day: date) -> None:
     """Pose une récupération sur un jour vide, retire celle de l'app s'il ne l'est plus."""
     sessions = list(Session.objects.filter(week__plan=plan, date=day))
     automatic = [s for s in sessions if s.auto and s.result == Result.TODO]
     if not sessions:
-        _from_draft(_week_of(plan, day), builder.recovery_session(day)).save()
+        from_draft(_week_of(plan, day), builder.recovery_session(day)).save()
     elif len(sessions) > len(automatic):
         for s in automatic:
             s.delete()

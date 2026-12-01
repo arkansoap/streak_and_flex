@@ -146,6 +146,32 @@ def plan_events(start: date, with_maybe: bool = False) -> list[season.Event]:
     return sorted(by_date.values(), key=lambda e: e.date)
 
 
+def plan_specials(plan: Plan) -> dict[date, builder.Special]:
+    """Les semaines à part d'un plan, au format du constructeur."""
+    return {
+        row.monday: builder.Special(
+            {sport: frozenset(days) for sport, days in row.out.items() if days},
+            tuple(row.minutes) if row.minutes else None,
+        )
+        for row in plan.specials.all()
+    }
+
+
+def plan_apart(plan: Plan) -> dict[date, set[str]]:
+    """Les mêmes au format du contrôleur : les sports absents toute la semaine."""
+    return {
+        row.monday: {sport for sport, days in row.out.items() if len(days) == 7}
+        for row in plan.specials.all()
+    }
+
+
+def plan_make_brief(plan: Plan, last: date) -> builder.Brief:
+    """Les réponses du constructeur pour un plan, jusqu'à la semaine du lundi `last`."""
+    brief = make_brief(plan.brief, plan.start_date, horizon(plan, last))
+    brief.specials = plan_specials(plan)
+    return brief
+
+
 def make_brief(
     settings: dict, start: date, horizon: int, with_maybe: bool = False
 ) -> builder.Brief:
@@ -372,6 +398,13 @@ def horizon(plan: Plan, last: date) -> int:
     return max(1, (last - plan.start_date).days // 7 + 1)
 
 
+def special_weeks():
+    """Le module des semaines à part, qui importe celui-ci."""
+    from . import special
+
+    return special
+
+
 def last_detailed(plan: Plan) -> date:
     """Le lundi de la dernière semaine à détailler : la semaine en cours et les sept suivantes."""
     first = max(plan.start_date, builder.monday_of(today()))
@@ -391,7 +424,7 @@ def keep_ahead(plan: Plan) -> bool:
         return False
     # Verrou : deux ouvertures de l'app en même temps n'ajoutent pas deux fois la même semaine.
     Plan.objects.select_for_update().get(pk=plan.pk)
-    brief = make_brief(plan.brief, plan.start_date, horizon(plan, last))
+    brief = plan_make_brief(plan, last)
     this_monday = builder.monday_of(today())
     existing = {w.monday: w for w in plan.weeks.prefetch_related("sessions")}
     mondays = [plan.start_date + timedelta(weeks=i) for i in range(horizon(plan, last))]
@@ -404,8 +437,19 @@ def keep_ahead(plan: Plan) -> bool:
             existing[monday] = _save_week(plan, empty, [])
             continue
         past = [past_week(w, today()) for m, w in existing.items() if m < monday]
+        announced = plan.specials.filter(monday=monday).first()
+        if announced:
+            # D'abord la semaine d'origine, pour pouvoir la rendre, puis sa forme à part.
+            plain = replace(
+                brief, specials={m: s for m, s in brief.specials.items() if m != monday}
+            )
+            drafted = builder.extend(plain, past, monday, today())[0]
+            _save_week(plan, drafted, drafted.sessions)
+            special_weeks().settle(plan, announced)
+            existing[monday] = plan.weeks.prefetch_related("sessions").get(monday=monday)
+            continue
         for drafted in builder.extend(brief, past, monday, today()):
-            if drafted.monday in existing:
+            if drafted.monday in existing or drafted.monday in brief.specials:
                 break
             existing[drafted.monday] = _save_week(plan, drafted, drafted.sessions)
     return True
@@ -468,7 +512,7 @@ def season_weeks(plan: Plan) -> list[dict]:
     following = max((w.monday for w in stored), default=first - timedelta(weeks=1))
     following += timedelta(weeks=1)
     if plan.continuous and following <= last:
-        brief = make_brief(plan.brief, plan.start_date, horizon(plan, last))
+        brief = plan_make_brief(plan, last)
         past = [past_week(w, today()) for w in stored]
         try:
             drafted = builder.extend(brief, past, following, today())
@@ -487,7 +531,9 @@ def season_weeks(plan: Plan) -> list[dict]:
                     "sessions": len(week.training),
                 }
             )
+    apart = set(plan.specials.values_list("monday", flat=True))
     for row in rows:
+        row["special"] = row["monday"] in apart
         end = row["monday"] + timedelta(days=7)
         row["races"] = [e for e in events if row["monday"] <= e.date < end]
     return rows
@@ -793,7 +839,12 @@ def week_lines(week: Week) -> WeekLines:
 
 
 def plan_checks(plan: Plan) -> list[Check]:
-    return check_plan([week_lines(w) for w in plan.weeks.all()], plan_marks(plan), plan_runs(plan))
+    return check_plan(
+        [week_lines(w) for w in plan.weeks.all()],
+        plan_marks(plan),
+        plan_runs(plan),
+        apart=plan_apart(plan),
+    )
 
 
 def is_late(session: Session, ref_day: date) -> bool:

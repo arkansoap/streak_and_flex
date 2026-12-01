@@ -109,18 +109,31 @@ def suspended(week: WeekLines, marks: list[Mark]) -> bool:
     )
 
 
-def targets(week: WeekLines, runs: int = 3) -> dict[str, int]:
+def targets(week: WeekLines, runs: int = 3, absent: set[str] | None = None) -> dict[str, int]:
     """Séances visées par sport ; moins de courses les semaines allégées ou d'affûtage."""
     base = week.phase in (Phase.BASE, Phase.DEVELOP, Phase.SPECIFIC) and not week.light
-    return {**SPORT_MINIMUMS, Sport.RUN: runs if base else min(runs, SPORT_MINIMUMS[Sport.RUN])}
+    wanted = {
+        **SPORT_MINIMUMS,
+        Sport.RUN: runs if base else min(runs, SPORT_MINIMUMS[Sport.RUN]),
+    }
+    return {sport: 0 if sport in (absent or ()) else low for sport, low in wanted.items()}
 
 
-def missing(week: WeekLines, marks: list[Mark] | None = None, runs: int = 3) -> dict[str, int]:
-    """Séances qui manquent à l'objectif de la semaine (vide si tenu, ou s'il est suspendu)."""
+def missing(
+    week: WeekLines,
+    marks: list[Mark] | None = None,
+    runs: int = 3,
+    absent: set[str] | None = None,
+) -> dict[str, int]:
+    """
+    Séances qui manquent à l'objectif de la semaine (vide si tenu, ou s'il est suspendu). `absent` :
+    les sports qu'une semaine à part rend impossibles, que l'objectif ne compte pas.
+    """
     if suspended(week, marks or []):
         return {}
     counts = sport_counts(week.lines)
-    return {s: low - counts[s] for s, low in targets(week, runs).items() if counts[s] < low}
+    wanted = targets(week, runs, absent)
+    return {s: low - counts[s] for s, low in wanted.items() if counts[s] < low}
 
 
 def training_minutes(week: WeekLines) -> int:
@@ -145,9 +158,14 @@ def check_plan(
     marks: list[Mark] | None = None,
     runs: int = 3,
     rest_days: bool = True,
+    apart: dict[date, set[str]] | None = None,
 ) -> list[Check]:
-    """Toutes les contraintes, chacune avec les semaines en défaut."""
-    marks = marks or []
+    """
+    Toutes les contraintes, chacune avec les semaines en défaut. `apart` : les semaines à part, par
+    leur lundi, avec les sports absents toute la semaine. Leur charge n'est ni jugée ni prise pour
+    référence : des footings y remplacent un sport, et rien ne s'y rattrape.
+    """
+    marks, apart = marks or [], apart or {}
     sides = [m for m in marks if not m.main]
     by_day: dict[date, list[Line]] = defaultdict(list)
     for week in weeks:
@@ -191,9 +209,9 @@ def check_plan(
         if hard_days > MAX_HARD_DAYS:
             broken["hard_count"].add(week.number)
 
-    _check_load(weeks, marks, by_day, broken)
+    _check_load(weeks, marks, by_day, broken, set(apart))
     _check_shocks(weeks, marks, broken)
-    low = [w.number for w in weeks if missing(w, marks, runs)]
+    low = [w.number for w in weeks if missing(w, marks, runs, apart.get(w.monday))]
     aim = f"2 natations, 2 vélos et {runs} courses à pied (3 les semaines allégées)"
 
     def rule(code: str, text: str) -> Check:
@@ -223,10 +241,10 @@ def check_plan(
     return checks
 
 
-def _check_load(weeks, marks, by_day, broken) -> None:
+def _check_load(weeks, marks, by_day, broken, apart) -> None:
     """Hausse, reprise et allègement, rapportés à la plus grosse semaine ordinaire déjà faite."""
     sides = [m for m in marks if not m.main]
-    peak = 0
+    peak, skipped = 0, False
     peaks: dict[date, int] = {}
     previous: WeekLines | None = None
     for week in weeks:
@@ -235,7 +253,9 @@ def _check_load(weeks, marks, by_day, broken) -> None:
             previous = week
             continue
         minutes = load_minutes(week)
-        if peak and minutes > peak * RAMP_LIMIT:
+        # Après une semaine à part, la progression reprend où elle en était : une marche sautée.
+        limit = peak * (RAMP_LIMIT**2 if skipped else RAMP_LIMIT)
+        if peak and minutes > limit and week.monday not in apart:
             broken["ramp"].add(week.number)
         heavy = [m for m in marks if m.weight in HEAVY]
         before = previous and any(_near(previous, m, 0, NO_HARD[m.weight]) for m in heavy)
@@ -250,8 +270,10 @@ def _check_load(weeks, marks, by_day, broken) -> None:
             for m in marks
             if m.weight != "light"
         )
-        if not raced and not lowered:
-            peak = max(peak, minutes)
+        if week.monday in apart:
+            skipped = True
+        elif not raced and not lowered:
+            peak, skipped = max(peak, minutes), False
         previous = week
     for mark in sides:
         if mark.weight not in HEAVY:

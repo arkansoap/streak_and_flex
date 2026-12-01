@@ -74,11 +74,15 @@ class Day:
 
 @dataclass(frozen=True)
 class Item:
-    """Une séance à caser. `extra` : elle vient après l'essentiel et se laisse de côté."""
+    """
+    Une séance à caser. `extra` : elle vient après l'essentiel et se laisse de côté. `bonus` : un
+    footing qui remplace un sport absent, hors de la règle des +10 %.
+    """
 
     role: str
     hard: bool = False
     extra: bool = False
+    bonus: bool = False
 
     @property
     def sport(self) -> str:
@@ -90,6 +94,8 @@ class Placed:
     item: Item
     day: int
     fixed: FixedSlot | None = None
+    # Séance déjà au plan (faite, retouchée) : elle occupe sa place et ne se construit pas.
+    kept: bool = False
 
 
 @dataclass
@@ -106,10 +112,18 @@ class Frame:
     double_run: bool = False
     # Durée visée des sorties longues, arrondie à la demi-heure : elles vont où elles tiennent.
     needs: tuple[tuple[str, int], ...] = ()
+    # Semaine à part : sports impossibles tel jour, jours déjà vécus, séances déjà au plan.
+    out: frozenset[tuple[str, int]] = frozenset()
+    lived: frozenset[int] = frozenset()
+    kept: tuple[Placed, ...] = ()
+    # Peu de temps : garder les séances dures plutôt que le plus de séances possible.
+    hard_first: bool = False
 
     def key(self) -> tuple:
-        sets = (self.races, self.closed, self.calm, self.no_run, self.short)
-        return (self.rest_day, *sets, self.double_run, self.needs)
+        sets = (self.races, self.closed, self.calm, self.no_run, self.short, self.hard_first)
+        days = tuple((d.minutes, d.limit) for d in self.days)
+        kept = tuple((p.item, p.day, p.fixed.minutes if p.fixed else 0) for p in self.kept)
+        return (self.rest_day, *sets, self.double_run, self.needs, self.out, self.lived, days, kept)
 
 
 def session_count(minutes: float) -> int:
@@ -216,6 +230,7 @@ def arrange(items: list[Item], strength: int, frame: Frame) -> list[Placed]:
             break
     rest = _rest_of(frame, best)
     final = replace(frame, rest_day=rest)
+    strength = max(0, strength - sum(p.item.role == Role.STRENGTH for p in frame.kept))
     for item in [*extras, *[Item(Role.STRENGTH, extra=True)] * strength]:
         if len(best) >= MAX_SESSIONS:
             break
@@ -248,12 +263,17 @@ def fixed_placed(frame: Frame) -> list[Placed]:
         Sport.SWIM: Role.SWIM,
         Sport.STRENGTH: Role.STRENGTH,
     }
-    found = []
+    found = list(frame.kept)
+    mine = {(p.item.sport, p.day) for p in frame.kept}
     for index, day in enumerate(frame.days):
-        if index in frame.races or index in frame.closed:
+        if index in frame.races or index in frame.closed or index in frame.lived:
             continue
         for slot in day.fixed:
             if slot.sport == Sport.RUN and index in frame.no_run:
+                continue
+            if (slot.sport, index) in frame.out or (slot.sport, index) in mine:
+                continue
+            if slot.minutes > day.minutes:
                 continue
             hard = slot.hard and index not in frame.calm
             role = Role.RUN_QUALITY if slot.sport == Sport.RUN and slot.hard else roles[slot.sport]
@@ -267,6 +287,9 @@ def _without_fixed(core: list[Item], fixed: list[Placed]) -> list[Item]:
     swaps = {
         Role.RUN_QUALITY: [Role.RUN_QUALITY, Role.RUN_EASY],
         Role.RUN_EASY: [Role.RUN_EASY],
+        Role.RUN_LONG: [Role.RUN_LONG],
+        Role.BIKE_LONG: [Role.BIKE_LONG],
+        Role.BIKE_QUALITY: [Role.BIKE_QUALITY, Role.BIKE_EASY],
         Role.BIKE_EASY: [Role.BIKE_EASY, Role.BIKE_QUALITY],
         Role.SWIM: [Role.SWIM],
     }
@@ -293,9 +316,9 @@ def _arrange_core(core: list[Item], frame: Frame) -> list[Placed]:
     fixed = fixed_placed(frame)
     wanted = _without_fixed(core, fixed)
     room = sum(_room(frame, d) for d in range(7))
-    most = min(len(wanted), room - len(fixed))
+    most = min(len(wanted), room - sum(_open(frame, p.day) for p in fixed))
     order = [(size, level) for size in range(most, -1, -1) for level in (0, 1, 2)]
-    if len(core) < 7:
+    if len(core) < 7 or frame.hard_first:
         # L'équilibre ne tient plus : une séance dure gardée vaut mieux que deux faciles de plus.
         order.sort(key=lambda choice: most - choice[0] + 2.5 * choice[1])
     tried: list[list[Item]] = []
@@ -313,7 +336,8 @@ def _arrange_core(core: list[Item], frame: Frame) -> list[Placed]:
 
 
 def _open(frame: Frame, day: int) -> bool:
-    return day not in frame.races and day not in frame.closed and day != frame.rest_day
+    blocked = frame.races | frame.closed | frame.lived
+    return day not in blocked and day != frame.rest_day
 
 
 def _room(frame: Frame, day: int) -> int:
@@ -371,6 +395,8 @@ def _fits(frame: Frame, item: Item, day: int, placed: list[Placed]) -> bool:
         return False
     if item.sport == Sport.RUN and day in frame.no_run:
         return False
+    if (item.sport, day) in frame.out:
+        return False
     if day in frame.short and item.role in LONG_ROLES:
         return False
     slot, here = frame.days[day], [p for p in placed if p.day == day]
@@ -402,3 +428,19 @@ def _reserved(frame: Frame, placed: Placed) -> int:
 
 def floor_of(placed: Placed) -> int:
     return placed.fixed.minutes if placed.fixed else MIN_MINUTES[placed.item.role]
+
+
+def add_bonus_runs(frame: Frame, placed: list[Placed], wanted: int) -> list[Placed]:
+    """
+    Des footings à la place d'un sport absent : un par jour, jamais un jour qui a déjà une course à
+    pied, les jours vides d'abord.
+    """
+    item = Item(Role.RUN_EASY, extra=True, bonus=True)
+    frame = replace(frame, double_run=False, rest_day=_rest_of(frame, placed))
+    for _ in range(wanted):
+        days = _candidates(frame, item, placed)
+        day = next((d for d in days if _fits(frame, item, d, placed)), None)
+        if day is None:
+            break
+        placed = [*placed, Placed(item, day)]
+    return placed

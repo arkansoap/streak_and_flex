@@ -430,6 +430,7 @@ export interface TrainingBrief extends PlanSettings {
 export interface SeasonWeek {
   monday: string;
   number: number | null;
+  special: boolean;
   phase: Phase;
   light: boolean;
   shock: boolean;
@@ -499,6 +500,8 @@ export interface Completion {
 }
 
 export interface TrainingWeek extends WeekCore {
+  /** Semaine à part : un sport ou du temps manque. */
+  special: boolean;
   counts: Record<CoreSport, number>;
   /** Séances visées par sport cette semaine. */
   targets: Record<CoreSport, number>;
@@ -747,4 +750,37 @@ export interface ProposalChoice {
   monday: string;
   signature: string;
   accept: boolean;
+}
+
+/* --- Semaine à part --- */
+
+/** Par sport, les jours (0 = lundi) où il est impossible. */
+export type SpecialOut = Partial<Record<BankSport, number[]>>;
+
+export interface SpecialWeek {
+  monday: string;
+  /** `null` : semaine pas encore détaillée. */
+  number: number | null;
+  active: boolean;
+  out: SpecialOut;
+  minutes: number[];
+  /** Le temps d'habitude, jour par jour. */
+  usual: number[];
+  rest_day: number;
+}
+
+export interface SpecialInput {
+  out: SpecialOut;
+  /** `null` : le temps d'habitude. */
+  minutes: number[] | null;
+  /** Séances à soi, dont le sport manque, qu'on accepte de retirer. */
+  drop: number[];
+}
+
+export interface SpecialPreview {
+  signature: string;
+  conflicts: TrainingSession[];
+  warnings: string[];
+  current: ProposedVersion;
+  proposed: ProposedVersion;
 }

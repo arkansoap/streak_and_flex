@@ -106,7 +106,7 @@ function SeasonList() {
   return (
     <section className="panel section">
       <h2>Saison</h2>
-      <p className="muted small">Les semaines en gras sont détaillées. Les autres sont une projection : elles suivront tes dossards, tes réglages et ce que tu auras fait.</p>
+      <p className="muted small">Les semaines en gras sont détaillées. Les autres sont une projection : elles suivront tes dossards, tes réglages et ce que tu auras fait. Touche-en une pour l'annoncer à part, pour des vacances par exemple.</p>
       <ol className="plain plan-weeks">
         {weeks.map((week, index) => (
           <li key={week.monday}>
@@ -132,14 +132,18 @@ function SeasonRow({ week, peak }: { week: SeasonWeek; peak: number }) {
   return (
     <>
       {week.number === null ? (
-        <div className={className}>{content}</div>
+        // Pas encore détaillée : rien à ouvrir, mais on peut déjà l'annoncer à part (des vacances).
+        <Link to={`/entrainement/a-part/${week.monday}`} className={className} title="Annoncer une semaine à part">
+          {content}
+        </Link>
       ) : (
         <Link to={`/entrainement?semaine=${week.number}`} className={className} aria-current={now ? "true" : undefined}>
           {content}
         </Link>
       )}
-      {(week.races.length > 0 || week.shock) && (
+      {(week.races.length > 0 || week.shock || week.special) && (
         <p className="season-note small">
+          {week.special && <span className="badge badge-warning">à part</span>}
           {week.shock && <span className="badge badge-neutral">week-end choc</span>}
           {week.races.map((race) => (
             <span key={race.date}>

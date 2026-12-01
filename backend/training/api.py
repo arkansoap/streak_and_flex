@@ -12,6 +12,7 @@ from ninja import Query, Router, Status
 from streaks.schemas import Detail
 
 from . import bank, proposals, races, services
+from . import special as special_weeks
 from .blocks import Entry
 from .builder import NOT_TRAINING
 from .checks import (
@@ -50,6 +51,10 @@ from .schemas import (
     SessionPatch,
     SettingsIn,
     SettingsOut,
+    SpecialApplyIn,
+    SpecialIn,
+    SpecialOut,
+    SpecialPreviewOut,
     SwapIn,
     SwapOptionOut,
     TemplateFlags,
@@ -70,9 +75,10 @@ def session_out(session: Session, ref_day: date) -> dict:
     return row | {"late": services.is_late(session, ref_day)}
 
 
-def week_out(week: Week, ref_day: date, marks: list[Mark]) -> dict:
+def week_out(week: Week, ref_day: date, marks: list[Mark], apart: dict) -> dict:
     lines, plan = services.week_lines(week), week.plan
     runs = services.plan_runs(plan)
+    absent = apart.get(week.monday)
     sessions = list(week.sessions.all())
     return {
         "number": week.number,
@@ -83,8 +89,9 @@ def week_out(week: Week, ref_day: date, marks: list[Mark]) -> dict:
         "focus": week.focus,
         "minutes": training_minutes(lines),
         "counts": sport_counts(lines.lines),
-        "targets": targets(lines, runs),
-        "missing": missing(lines, marks, runs),
+        "special": week.monday in apart,
+        "targets": targets(lines, runs, absent),
+        "missing": missing(lines, marks, runs, absent),
         "completion": services.completion(sessions, ref_day),
         "sessions": [session_out(s, ref_day) for s in sessions],
     }
@@ -115,8 +122,9 @@ def plan_out(plan: Plan, ref_day: date) -> dict:
 
 def plan_detail(plan: Plan) -> dict:
     ref_day, marks = services.today(), services.plan_marks(plan)
+    apart = services.plan_apart(plan)
     return plan_out(plan, ref_day) | {
-        "weeks": [week_out(w, ref_day, marks) for w in plan.weeks.all()],
+        "weeks": [week_out(w, ref_day, marks, apart) for w in plan.weeks.all()],
         "checks": services.plan_checks(plan),
     }
 
@@ -247,6 +255,77 @@ def decide_proposals(request: HttpRequest, payload: DecisionsIn):
         raise services.TrainingError("Aucun plan en cours.")
     proposals.decide(plan, [choice.dict() for choice in payload.choices])
     return {"proposals": proposals_out(plan)}
+
+
+def _running_plan() -> Plan:
+    plan = services.current_plan()
+    if plan is None or not plan.continuous:
+        raise services.TrainingError("Il faut un plan continu en cours.")
+    return plan
+
+
+def special_out(plan: Plan, monday: date) -> dict:
+    row = special_weeks.find(plan, monday)
+    usual = [d["minutes"] for d in plan.brief["days"]]
+    week = plan.weeks.filter(monday=monday).first()
+    return {
+        "monday": monday,
+        "number": week.number if week else None,
+        "active": row is not None,
+        "out": row.out if row else {},
+        "minutes": row.minutes if row and row.minutes else usual,
+        "usual": usual,
+        "rest_day": plan.brief["rest_day"],
+    }
+
+
+@router.get(
+    "/special/{monday}",
+    response={200: SpecialOut, 400: Detail},
+    summary="Les choix d'une semaine à part",
+)
+def get_special(request: HttpRequest, monday: date):
+    return special_out(_running_plan(), monday)
+
+
+@router.post(
+    "/special/{monday}/preview",
+    response={200: SpecialPreviewOut, 400: Detail},
+    summary="Ce que deviendrait la semaine ; n'écrit rien",
+)
+def preview_special(request: HttpRequest, monday: date, payload: SpecialIn):
+    d = special_weeks.preview(_running_plan(), monday, payload.out, payload.minutes, payload.drop)
+    ref_day = services.today()
+    return {
+        "signature": d.signature,
+        "conflicts": [session_out(s, ref_day) for s in d.conflicts],
+        "warnings": d.warnings,
+        **{
+            name: _version_out(v.phase, v.light, v.focus, v.rows, v.kept)
+            for name, v in (("current", d.current), ("proposed", d.proposed))
+        },
+    }
+
+
+@router.put(
+    "/special/{monday}",
+    response={200: SpecialOut, 400: Detail},
+    summary="Met la semaine à part, telle que l'aperçu l'a montrée",
+)
+def put_special(request: HttpRequest, monday: date, payload: SpecialApplyIn):
+    plan = _running_plan()
+    special_weeks.apply(plan, monday, payload.out, payload.minutes, payload.drop, payload.signature)
+    return special_out(plan, monday)
+
+
+@router.delete(
+    "/special/{monday}",
+    response={204: None, 400: Detail},
+    summary="Rend la semaine d'origine, pour les jours qui restent",
+)
+def delete_special(request: HttpRequest, monday: date):
+    special_weeks.cancel(_running_plan(), monday)
+    return Status(204, None)
 
 
 @router.get("/plans", response=list[PlanOut], summary="Plans en cours ou archivés")

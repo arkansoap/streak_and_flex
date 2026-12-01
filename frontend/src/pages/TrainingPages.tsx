@@ -132,6 +132,15 @@ function WeekView({ plan, week }: { plan: TrainingPlanDetail; week: TrainingWeek
           {week.light && " · allégée"} — {week.focus}
         </p>
         <WeekCounts week={week} />
+        {/* Une semaine passée ne change plus. */}
+        {plan.continuous && todayIso() <= addDays(week.monday, 6) && (
+          <div className="actions">
+            <Link to={`/entrainement/a-part/${week.monday}`} className="btn">
+              {week.special ? "Semaine à part : modifier" : "Semaine à part"}
+            </Link>
+            {!week.special && <span className="muted small special-hint">Pas de vélo, pas de piscine, moins de temps…</span>}
+          </div>
+        )}
       </div>
 
       <ol className="plain training-days">

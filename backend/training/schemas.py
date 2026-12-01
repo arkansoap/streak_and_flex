@@ -140,6 +140,7 @@ class WeekOut(Schema):
     exempt: bool
     focus: str
     minutes: int
+    special: bool
     counts: dict[str, int]
     targets: dict[str, int]
     missing: dict[str, int]
@@ -249,6 +250,46 @@ class DecisionsIn(Schema):
     choices: list[DecisionIn] = Field(..., min_length=1, max_length=12)
 
 
+Weekday = Annotated[int, Field(ge=0, le=6)]
+
+
+class SpecialIn(Schema):
+    """
+    Ce qui manque cette semaine : par sport, les jours (0 = lundi) où il est impossible, et le temps
+    de chaque jour s'il change. `drop` : les séances à soi qu'on accepte de retirer.
+    """
+
+    out: dict[TrainableSport, list[Weekday]] = {}
+    minutes: list[Minutes] | None = Field(None, min_length=7, max_length=7)
+    drop: list[int] = Field([], max_length=30)
+
+
+class SpecialApplyIn(SpecialIn):
+    signature: str = Field(..., max_length=64)
+
+
+class SpecialOut(Schema):
+    """Les choix en place (vides si la semaine n'est pas à part) et le temps d'habitude."""
+
+    monday: Date
+    number: int | None
+    active: bool
+    out: dict[str, list[int]]
+    minutes: list[int]
+    usual: list[int]
+    rest_day: int
+
+
+class SpecialPreviewOut(Schema):
+    """`conflicts` : séances à soi dont le sport manque ; à garder, ou à retirer avec `drop`."""
+
+    signature: str
+    conflicts: list[SessionOut]
+    warnings: list[str]
+    current: ProposedVersionOut
+    proposed: ProposedVersionOut
+
+
 class SeasonRaceOut(Schema):
     date: Date
     name: str
@@ -261,6 +302,7 @@ class SeasonWeekOut(Schema):
 
     monday: Date
     number: int | None
+    special: bool
     phase: Phase
     light: bool
     shock: bool

@@ -110,7 +110,7 @@ def proposals(plan: Plan) -> list[Proposal]:
     coming = {w.monday: w for w in stored if w.monday >= first}
     if not coming:
         return []
-    brief = services.make_brief(plan.brief, plan.start_date, services.horizon(plan, max(coming)))
+    brief = services.plan_make_brief(plan, max(coming))
     ref_day = services.today()
     past = [services.past_week(w, ref_day) for w in stored if w.monday < first]
     inputs = services.inputs_of(plan)
@@ -128,6 +128,12 @@ def proposals(plan: Plan) -> list[Proposal]:
                 continue
             proposal = _compare(week, item, inputs, judged)
             same = _rows(proposal.current) == _rows([*proposal.kept, *proposal.fresh])
+            apart = week.monday in brief.specials
+            if apart:
+                # Une semaine à part vient d'une demande explicite : rien à proposer par-dessus.
+                past.append(services.past_week(week, ref_day))
+                first = item.monday + timedelta(weeks=1)
+                break
             if not same and proposal.signature != week.declined and _is_worth(proposal, inputs):
                 found.append(proposal)
                 past.append(_as_past(proposal))

@@ -44,6 +44,35 @@ avant et après. On choisit semaine par semaine.
   n'est écrit. Une proposition écartée (`Week.declined`) ne revient que si elle change, et les semaines
   suivantes se calculent d'après celle qui est gardée.
 
+### Semaine à part
+
+Pas de vélo, pas de piscine, pas de chaussures, ou moins de temps (`training/special.py`) : toute la
+semaine ou certains jours. L'aperçu montre avant et après ; rien n'est écrit avant « Appliquer ».
+
+| Il manque | À la place |
+|---|---|
+| Vélo ou natation | Les trois quarts du temps libéré en footings, le quart dans l'autre sport. Sans natation, un renfo de plus |
+| Vélo et natation | Les trois quarts du temps libéré en footings, un renfo de plus |
+| Course à pied | Qualité et sortie longue à vélo (durée × 1,5), la moitié du reste en natation |
+| Course à pied et un autre | Deux séances de plus dans le sport qui reste, un renfo de plus |
+| Du temps | Moins de séances : les dures et la longue d'abord |
+
+- **Footings de remplacement** : un par jour, une heure au plus, jamais durs, hors de la règle des
+  +10 %. La sortie longue et la qualité prévues ne grandissent pas. Un enchaînement demande ses deux
+  sports.
+- **À l'affûtage, en récupération et autour d'un gros dossard**, rien ne remplace.
+- **Semaine en cours** : seuls les jours qui restent changent. C'est la seule exception à « l'app ne
+  touche pas à la semaine en cours », et elle vient d'une demande.
+- **Séances validées ou retouchées** : elles restent et gardent leur place. Si leur sport manque, l'app
+  demande lesquelles retirer.
+- **Dossard** dans un sport absent : il reste, et c'est dit.
+- **Annuler** rend la semaine d'origine pour les jours qui restent, séances retirées comprises, sauf là
+  où une séance a été validée ou retouchée entre-temps.
+- **À l'avance** : une semaine pas encore détaillée peut déjà être à part (depuis la Saison).
+- **Autour** : elle ne reçoit pas de proposition, ne sert pas de référence de charge, ne fait pas
+  redescendre le plan, et l'objectif par sport ignore les sports absents. Rien ne se rattrape ensuite ;
+  la progression reprend où elle en était, une marche sautée au plus.
+
 Un plan d'avant, avec une date de fin, reste lisible et se convertit depuis la Saison : soit les
 nouvelles règles dès le lundi suivant, soit les huit semaines prévues sont gardées. Le passé, la semaine
 en cours et toute semaine où une séance est validée ou retouchée ne changent pas.
@@ -240,9 +269,10 @@ validé peut être supprimé. Les réglages sont dans `Plan.brief`.
 - `backend/training/` : `models.py`, `library.py` (chronos), `blocks.py` (blocs, intensités),
   `catalog.py` (séances d'origine), `importer.py` (texte collé), `bank.py` (règles de la banque),
   `races.py` (dossards), `season.py` (ce que les dossards imposent), `layout.py`
-  (quelles séances, quels jours), `builder.py` (semaines, durées, contenu), `proposals.py` (mises à jour proposées), `checks.py` (contrôle), `services.py` (règles de suivi), `api.py`.
+  (quelles séances, quels jours), `builder.py` (semaines, durées, contenu), `proposals.py` (mises à jour proposées), `special.py` (semaines à part), `checks.py` (contrôle), `services.py` (règles de suivi), `api.py`.
 - Front : `pages/TrainingPages.tsx` (semaine), `SeasonPage.tsx`,
-  `PlanSettingsPage.tsx`, `ProposalsPage.tsx`, `components/PlanSteps.tsx` (réglages), `TrainingBuilderPage.tsx`,
+  `PlanSettingsPage.tsx`, `ProposalsPage.tsx`, `SpecialWeekPage.tsx`, `components/VersionCompare.tsx` (avant et après),
+  `components/PlanSteps.tsx` (réglages), `TrainingBuilderPage.tsx`,
   `TrainingLibraryPage.tsx`, `TemplateFormPage.tsx`, `TemplateImportPage.tsx`, `RacesPage.tsx`,
   `RaceFormPage.tsx`, `components/RaceWeight.tsx`, `lib/races.ts`,
   `components/BlockEditor.tsx`, `TemplateEditor.tsx`, `SessionCard.tsx`, `TodayTraining.tsx`,

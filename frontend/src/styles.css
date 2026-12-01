@@ -667,3 +667,12 @@ ul.swap-options { display: grid; gap: 0.35rem; max-height: 24rem; overflow-y: au
 .proposal-sessions { display: grid; gap: 0.2rem; align-content: start; overflow-wrap: anywhere; }
 .proposal-sessions .badge { margin-left: 0.3rem; }
 .proposals details > summary { cursor: pointer; margin-bottom: 0.4rem; }
+
+/* Semaine à part */
+.special-sport { display: grid; gap: 0.4rem; }
+.special-sport .input, .special-days .input { margin-top: 0; }
+.special-days-pick { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; }
+.special-days { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: 0.6rem; }
+.special-days .input { width: 100%; }
+.special-hint { align-self: center; }
+.is-stale { opacity: 0.6; }

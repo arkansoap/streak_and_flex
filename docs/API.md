@@ -141,6 +141,10 @@ Règles : docs/TRAINING.md. `BriefIn` = les réponses de l'assistant.
 | GET | `/training/season` | | `{"weeks": SeasonWeekOut[]}` | Douze mois ; `number` vide : semaine projetée, rien n'est écrit |
 | GET | `/training/proposals` | | `{"proposals": ProposalOut[]}` | Semaines détaillées à mettre à jour, avec avant et après ; n'écrit rien |
 | POST | `/training/proposals` | `{"choices": [{"monday", "signature", "accept"}]}` | `{"proposals"}` | Prend ou écarte, tout ou rien ; 400 si une proposition a changé |
+| GET | `/training/special/{lundi}` | | `SpecialOut` | Ce qui manque cette semaine, et le temps d'habitude |
+| POST | `/training/special/{lundi}/preview` | `{"out", "minutes", "drop"}` | `SpecialPreviewOut` | Avant et après ; n'écrit rien |
+| PUT | `/training/special/{lundi}` | idem + `"signature"` | `SpecialOut` | Met la semaine à part ; 400 si elle a changé depuis l'aperçu |
+| DELETE | `/training/special/{lundi}` | | `204` | Rend la semaine d'origine, pour les jours qui restent |
 | GET | `/training/plans/{id}/settings` | | `SettingsOut` | Réglages d'un plan continu |
 | PUT | `/training/plans/{id}/settings` | `SettingsIn` | `SettingsOut` | Pour les semaines pas encore détaillées |
 | POST | `/training/plans/{id}/convert` | `{"restart"}` | `PlanDetailOut` | Ancien plan → continu ; `restart` : nouvelles règles dès lundi prochain |

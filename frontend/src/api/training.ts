@@ -18,6 +18,9 @@ import type {
   SessionInput,
   SessionResult,
   SessionTemplate,
+  SpecialInput,
+  SpecialPreview,
+  SpecialWeek,
   SwapOption,
   TemplateInput,
   TrainingBrief,
@@ -84,3 +87,10 @@ export const convertPlan = (planId: number, restart: boolean) =>
 export const getProposals = () => api<{ proposals: Proposal[] }>("/training/proposals");
 export const decideProposals = (choices: ProposalChoice[]) =>
   api<{ proposals: Proposal[] }>("/training/proposals", { method: "POST", json: { choices } });
+
+export const getSpecial = (monday: string) => api<SpecialWeek>(`/training/special/${monday}`);
+export const previewSpecial = (monday: string, input: SpecialInput) =>
+  api<SpecialPreview>(`/training/special/${monday}/preview`, { method: "POST", json: input });
+export const putSpecial = (monday: string, input: SpecialInput & { signature: string }) =>
+  api<SpecialWeek>(`/training/special/${monday}`, { method: "PUT", json: input });
+export const deleteSpecial = (monday: string) => api<void>(`/training/special/${monday}`, { method: "DELETE" });

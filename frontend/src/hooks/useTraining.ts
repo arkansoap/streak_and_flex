@@ -10,7 +10,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect, useState } from "react";
 
 import * as trainingApi from "../api/training";
-import type { PlanPatch, PlanSettings, RaceInput, SessionInput, SessionResult, TemplateInput, TrainingBrief } from "../api/types";
+import type { PlanPatch, PlanSettings, RaceInput, SessionInput, SpecialInput, SessionResult, TemplateInput, TrainingBrief } from "../api/types";
 import { isReady } from "../lib/races";
 import { contractKeys, streakKeys, trainingKeys } from "./keys";
 
@@ -217,4 +217,33 @@ export function useProposals() {
 
 export function useDecideProposals() {
   return useMutation({ mutationFn: trainingApi.decideProposals, onSuccess: useInvalidateTraining() });
+}
+
+export function useSpecial(monday: string) {
+  return useQuery({ queryKey: trainingKeys.special(monday), queryFn: () => trainingApi.getSpecial(monday), retry: false, refetchOnWindowFocus: false });
+}
+
+/** Ce que deviendrait la semaine, pendant la saisie. `enabled` faux : rien ne manque encore. */
+export function useSpecialPreview(monday: string, input: SpecialInput, enabled: boolean) {
+  const settled = useDebounced(input, 350);
+  return useQuery({
+    queryKey: trainingKeys.specialPreview(monday, settled),
+    queryFn: () => trainingApi.previewSpecial(monday, settled),
+    enabled,
+    placeholderData: keepPreviousData,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+export function usePutSpecial(monday: string) {
+  return useMutation({
+    mutationFn: (input: SpecialInput & { signature: string }) => trainingApi.putSpecial(monday, input),
+    onSuccess: useInvalidateTraining(),
+  });
+}
+
+export function useDeleteSpecial(monday: string) {
+  return useMutation({ mutationFn: () => trainingApi.deleteSpecial(monday), onSuccess: useInvalidateTraining() });
 }

@@ -155,6 +155,34 @@ class Week(models.Model):
         return f"{self.plan} — semaine {self.number}"
 
 
+class SpecialWeek(models.Model):
+    """
+    Une semaine à part : des sports impossibles, ou moins de temps. Peut précéder la semaine en
+    base, qui la suit alors à sa création. `removed` garde les séances enlevées et `before`
+    l'en-tête, pour rendre la semaine d'origine ; `created` les séances posées à la place.
+    """
+
+    plan = models.ForeignKey(Plan, on_delete=models.CASCADE, related_name="specials")
+    monday = models.DateField()
+    out = models.JSONField(default=dict, help_text="Par sport, les jours où il est impossible.")
+    minutes = models.JSONField(
+        null=True, blank=True, help_text="Temps de chaque jour, s'il change."
+    )
+    removed = models.JSONField(default=list, blank=True)
+    created = models.JSONField(default=list, blank=True)
+    before = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["monday"]
+        constraints = [
+            models.UniqueConstraint(fields=["plan", "monday"], name="one_special_per_week")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.plan} — semaine à part du {self.monday}"
+
+
 class Session(models.Model):
     week = models.ForeignKey(Week, on_delete=models.CASCADE, related_name="sessions")
     date = models.DateField()

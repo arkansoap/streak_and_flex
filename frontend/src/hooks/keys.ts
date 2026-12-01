@@ -53,6 +53,8 @@ export const trainingKeys = {
   races: ["training", "races"] as const,
   season: ["training", "season"] as const,
   proposals: ["training", "proposals"] as const,
+  special: (monday: string) => ["training", "special", monday] as const,
+  specialPreview: (monday: string, input: unknown) => ["training", "special", monday, "preview", input] as const,
   settings: (planId: number) => ["training", "settings", planId] as const,
   racePreview: (id: number | null, input: unknown) => ["training-race-preview", id, input] as const,
   options: (id: number) => ["training", "options", id] as const,

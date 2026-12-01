@@ -21,7 +21,7 @@ DOUBLE_RUN_MINUTES = 600
 MIN_MINUTES = {
     Role.RUN_LONG: 45,
     Role.RUN_QUALITY: 40,
-    Role.RUN_EASY: 30,
+    Role.RUN_EASY: 25,
     Role.BIKE_LONG: 60,
     Role.BIKE_QUALITY: 40,
     Role.BIKE_EASY: 30,
@@ -40,7 +40,8 @@ BANDS = [
 IDEAL_MINUTES = {Sport.RUN: 55, Sport.BIKE: 75, Sport.SWIM: 55}
 EASY_ROLE = {Sport.RUN: Role.RUN_EASY, Sport.BIKE: Role.BIKE_EASY, Sport.SWIM: Role.SWIM}
 LONG_ROLES = (Role.RUN_LONG, Role.BIKE_LONG)
-SEARCH_STEPS = 1500
+LEAD_BONUS = 1.6
+SEARCH_STEPS = 700
 
 MON, TUE, WED, THU, FRI, SAT, SUN = range(7)
 PREFERENCES = {
@@ -127,17 +128,22 @@ def week_items(
     easy_only: bool,
     emphasis: str,
     double: bool,
+    runs: int = 5,
+    no_more_runs: bool = False,
 ) -> list[Item]:
     """
     Les séances voulues, de la plus utile à la moins utile. D'abord l'essentiel de l'objectif,
-    ensuite 2 natations, 2 vélos et 3 courses à pied, puis des séances en plus là où le volume
-    d'un sport est le moins réparti, avec une préférence pour celui de l'objectif. `easy` : ce qui
-    reste à chaque sport une fois sa longue et sa qualité faites ; une séance de plus n'est ajoutée
-    que si ce reste la remplit, sinon elle gonflerait la charge.
+    ensuite les courses à pied voulues (`runs`), 2 natations et 2 vélos, puis des séances en plus là
+    où le volume d'un sport est le moins réparti, avec une préférence pour la course à pied, la plus
+    simple à caser, sauf pour un triathlon.
+
+    `easy` : ce qui reste à chaque sport, longue et qualité déduites ; une séance de plus n'est
+    ajoutée que si ce reste la remplit, sinon elle gonflerait la charge. `no_more_runs` : semaine
+    allégée ou d'affûtage, sans course à pied ajoutée.
     """
     swim, bike, run = (EASY_ROLE[s] for s in (Sport.SWIM, Sport.BIKE, Sport.RUN))
     if easy_only:
-        core = [Item(r) for r in (swim, bike, run, swim, bike, run, run)]
+        core = [Item(r) for r in (swim, bike, run, run, swim, bike, run)]
     elif kind in TRIATHLONS or not kind:
         core = [
             Item(Role.BIKE_LONG),
@@ -146,7 +152,7 @@ def week_items(
             Item(Role.RUN_QUALITY, hard=True),
             Item(bike),
             Item(swim),
-            Item(run),
+            *[Item(run)] * max(0, runs - 2),
         ]
     else:
         other = [Item(Role.BIKE_LONG), Item(swim)]
@@ -155,8 +161,10 @@ def week_items(
         core = [
             Item(Role.RUN_LONG, hard=True),
             Item(Role.RUN_QUALITY, hard=True),
-            *other,
-            Item(run),
+            other[0],
+            *[Item(run)] * min(2, max(0, runs - 2)),
+            other[1],
+            *[Item(run)] * max(0, runs - 4),
             Item(bike),
             Item(swim),
         ]
@@ -165,20 +173,20 @@ def week_items(
     small = Counter(i.sport for i in items if i.role in EASY_ROLE.values())
     lead = {Sport.RUN} if kind and kind not in TRIATHLONS else set(IDEAL_MINUTES)
 
+    most_runs = runs if no_more_runs else 9 if double else 6
+
     def fills(sport):
         return easy.get(sport, 0) / (small[sport] + 1) >= MIN_MINUTES[EASY_ROLE[sport]]
 
     while len(core) <= len(items) < count:
         open_sports = [
-            s
-            for s in IDEAL_MINUTES
-            if total[s] < (9 if s == Sport.RUN and double else 6) and fills(s)
+            s for s in IDEAL_MINUTES if total[s] < (most_runs if s == Sport.RUN else 6) and fills(s)
         ]
         if not open_sports:
             break
 
         def need(sport):
-            bonus = (1.3 if sport in lead else 1) * (1.5 if sport == emphasis else 1)
+            bonus = (LEAD_BONUS if sport in lead else 1) * (1.5 if sport == emphasis else 1)
             return easy[sport] / max(1, small[sport]) / IDEAL_MINUTES[sport] * bonus
 
         sport = max(open_sports, key=need)
@@ -288,7 +296,7 @@ def _arrange_core(core: list[Item], frame: Frame) -> list[Placed]:
     most = min(len(wanted), room - len(fixed))
     order = [(size, level) for size in range(most, -1, -1) for level in (0, 1, 2)]
     if len(core) < 7:
-        # Le 2/2/3 ne tient déjà plus : garder une séance dure vaut mieux que deux faciles de plus.
+        # L'équilibre ne tient plus : une séance dure gardée vaut mieux que deux faciles de plus.
         order.sort(key=lambda choice: most - choice[0] + 2.5 * choice[1])
     tried: list[list[Item]] = []
     for size, level in order:

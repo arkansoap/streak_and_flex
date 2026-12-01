@@ -1,8 +1,33 @@
 # Entraînement
 
-Un plan dit quoi faire et quand, en natation, vélo et course à pied. Il se construit avec un
-assistant, se suit semaine par semaine, et valider une séance coche un streak. Le plan
-n'engage pas, c'est le rôle du contrat auquel il peut être rattaché : il se modifie librement.
+Un plan dit quoi faire et quand, en natation, vélo et course à pied. Il est **continu** : sans date de
+fin, il détaille huit semaines d'avance, en ajoute une chaque lundi, et enchaîne d'une course
+principale à la suivante. Valider une séance coche un streak. Le plan n'engage pas, c'est le rôle du
+contrat auquel il peut être rattaché : il se modifie librement.
+
+## Plan continu
+
+- **Semaines détaillées** : la semaine en cours et les sept suivantes, en base. Ajouter une semaine
+  (`services.keep_ahead`, à l'ouverture de l'app) ne touche à aucune autre. Une semaine passée sans
+  ouvrir l'app est créée vide.
+- **Saison** : douze mois. Au-delà des semaines détaillées, c'est une projection, calculée à chaque
+  lecture et jamais écrite : ce que le plan construirait aujourd'hui.
+- **Blocs** : chaque course principale ouvre un bloc (base, développement, spécifique, affûtage,
+  course), découpé en remontant depuis elle. Puis la récupération (aucune semaine après un léger, 1
+  après un moyen, 3 après un gros, 5 après un très gros), puis le bloc suivant. Sans course principale
+  à venir, des cycles d'entretien de huit semaines.
+- **Reprise** : `Week.state` garde l'état du constructeur après chaque semaine. Construire en une fois
+  ou en plusieurs donne le même plan.
+- **Charge** : elle se compare à la plus grosse des douze dernières semaines. Quand la suite est
+  construite juste après des semaines vécues, elle part de ce qui a été fait (une séance validée suffit
+  à juger une semaine : comme prévu 100 %, allégée 70 %, minimum 35 %, sautée 0), sinon du prévu.
+- **Réglages** : disponibilités, volume, envies, modifiables à tout moment. Comme les dossards, ils
+  s'appliquent aux semaines pas encore détaillées.
+- **Retouches** : `Session.touched` marque ce qui est ajouté, déplacé ou modifié à la main.
+
+Un plan d'avant, avec une date de fin, reste lisible et se convertit depuis la Saison : soit les
+nouvelles règles dès le lundi suivant, soit les huit semaines prévues sont gardées. Le passé, la semaine
+en cours et toute semaine où une séance est validée ou retouchée ne changent pas.
 
 ## L'assistant
 
@@ -11,24 +36,25 @@ un plan est en cours, l'assistant sert à simuler : il montre l'aperçu et ne cr
 
 | Étape | Ce qu'on donne |
 |---|---|
-| Échéances | Le dossard principal, ou une durée pour un plan d'entretien ; les autres dossards de la période comptent d'office, les envisagés si on coche la case ; lundi de départ |
+| Dossards | Lundi de départ. Les dossards comptent d'office ; les envisagés seulement dans l'aperçu, si on coche la case |
 | Semaine | Jour de récupération ; par jour : temps disponible, nombre de séances au plus (facultatif), créneaux fixes (club). Les streaks hebdomadaires planifiés sont rappelés |
 | Niveau | Volume actuel par sport ; chrono récent sur 10 km, d'où viennent les allures |
-| Envies | Sport à renforcer, renfo, sorties longues en trail une semaine sur deux ; streak coché, contrat servi |
+| Envies | Sport à renforcer, courses à pied d'une semaine de base (5 par défaut), renfo, sorties longues en trail une semaine sur deux ; streak coché, contrat servi |
 
 La construction ne dépend que des réponses et des dossards : l'aperçu et le plan créé sont
-identiques. Un plan enregistré garde une copie de ses dossards : les modifier ensuite ne le change pas.
+identiques. L'aperçu va jusqu'à la dernière course principale des douze mois, seize semaines au moins.
 
 ## Règles de construction
 
 | Règle | Détail |
 |---|---|
 | Nombre de séances | De 3 à 15, selon le volume de la semaine (tableau plus bas). Deux de plus par semaine au maximum. Jamais de limite par jour, sauf celle qu'on fixe |
-| 2 natations, 2 vélos, 3 courses à pied | Un objectif : tenu dès que le volume et le temps le permettent, signalé sinon. Suspendu la semaine de la course principale, la suivante, et autour des gros et très gros dossards |
+| 2 natations, 2 vélos, 5 courses à pied | Un objectif : tenu dès que le volume et le temps le permettent, signalé sinon. Cinq est un réglage (3 à 6) ; une de moins les semaines allégées et à l'affûtage, sans descendre sous trois. Suspendu la semaine de la course principale, pendant sa récupération, et autour des gros et très gros dossards |
+| Part de la course à pied | 60 % du temps au moins, hors triathlon : prise sur ce que le vélo et la natation ont au-delà de leur minimum. Le total ne change pas |
 | Séances dures | Jamais deux le même jour, jamais deux jours de suite, ni la veille ou le lendemain d'une course, trois jours durs au plus. Un créneau fixe dur collé à une course est pris en souplesse |
 | Même jour | Deux sports différents ; deux courses à pied seulement les semaines de 10 h et plus |
 | Récupération | Un jour par semaine au moins. Tout jour sans séance en reçoit une, de 15 à 30 min |
-| Charge | +10 % au plus par rapport à la plus grosse semaine déjà faite, la première semaine par rapport au volume actuel ; une semaine allégée sur quatre, sauf juste avant l'affûtage, et jamais deux de suite |
+| Charge | +10 % au plus par rapport à la plus grosse semaine déjà faite, la première semaine par rapport au volume actuel ; le renfo n'entre pas dans la charge ; une semaine allégée sur quatre, sauf juste avant l'affûtage, et jamais deux de suite |
 | Sortie longue | Marathon et plus : 10 min de plus par semaine de charge, jusqu'à 2 h 30 (4 h en trail, 6 h en ultra), 58 % de la course à pied au plus, et là où la journée le permet |
 | Phases | Base, développement, spécifique, affûtage, en remontant depuis la course principale |
 | Semaine de course | Trois rappels courts (cinq en triathlon), rien d'autre |
@@ -44,8 +70,8 @@ identiques. Un plan enregistré garde une copie de ses dossards : les modifier e
 | plus de 14 h | 13 à 15 |
 
 Une séance de plus n'est ajoutée que si le volume de son sport la remplit. Quand la place manque, les
-moins utiles à l'objectif sont laissées de côté. Seules des réponses sans aucun jour ouvert, sans
-volume ou avec une course trop proche ou trop loin sont refusées.
+moins utiles à l'objectif sont laissées de côté. Seules des réponses sans aucun jour ouvert ou sans
+volume sont refusées.
 
 ### Autour d'un dossard secondaire
 
@@ -56,6 +82,7 @@ volume ou avec une course trop proche ou trop loin sont refusées.
 | Gros | 6 semaines : sortie longue et une qualité adaptées | 7 jours à 75 %, 7 jours à 50 % | 3 jours de repos, puis 40 %, 70 %, 85 % ; rien de dur pendant 21 jours |
 | Très gros | 12 semaines : pareil | 7 jours à 70 %, 7 jours à 45 % | 3 jours de repos, une semaine sans courir, puis 30, 50, 70, 85 % ; rien de dur pendant 35 jours |
 
+- La récupération après une course principale suit les mêmes chiffres.
 - La récupération passe avant l'affûtage du principal, qui passe avant la préparation d'un secondaire.
 - Reprise après un gros ou un très gros : la première semaine reste sous 90 % de la plus grosse.
 - Un triathlon remplace aussi le vélo long et une natation de sa semaine.
@@ -75,7 +102,7 @@ des choix ; l'allègement des gros dossards suit
 
 ## Dossards
 
-Les courses prévues ou envisagées (`training/races.py`). L'assistant s'en sert pour construire un plan.
+Les courses prévues ou envisagées (`training/races.py`). Le plan les suit dans les semaines à venir.
 
 | Discipline | Ce qu'on donne |
 |---|---|
@@ -187,7 +214,7 @@ d'un coup ou pas du tout.
 ## Plans
 
 Un seul plan en cours. Un plan archivé garde ses séances et se reprend. Un plan où rien n'a été
-validé peut être supprimé. Les réponses de l'assistant sont gardées dans `Plan.brief`.
+validé peut être supprimé. Les réglages sont dans `Plan.brief`.
 
 ## Côté code
 
@@ -195,7 +222,8 @@ validé peut être supprimé. Les réponses de l'assistant sont gardées dans `P
   `catalog.py` (séances d'origine), `importer.py` (texte collé), `bank.py` (règles de la banque),
   `races.py` (dossards), `season.py` (ce que les dossards imposent), `layout.py`
   (quelles séances, quels jours), `builder.py` (semaines, durées, contenu), `checks.py` (contrôle), `services.py` (règles de suivi), `api.py`.
-- Front : `pages/TrainingPages.tsx` (semaine, plan), `TrainingBuilderPage.tsx`,
+- Front : `pages/TrainingPages.tsx` (semaine), `SeasonPage.tsx`,
+  `PlanSettingsPage.tsx`, `components/PlanSteps.tsx` (réglages), `TrainingBuilderPage.tsx`,
   `TrainingLibraryPage.tsx`, `TemplateFormPage.tsx`, `TemplateImportPage.tsx`, `RacesPage.tsx`,
   `RaceFormPage.tsx`, `components/RaceWeight.tsx`, `lib/races.ts`,
   `components/BlockEditor.tsx`, `TemplateEditor.tsx`, `SessionCard.tsx`, `TodayTraining.tsx`,

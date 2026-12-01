@@ -136,8 +136,12 @@ Règles : docs/TRAINING.md. `BriefIn` = les réponses de l'assistant.
 |---|---|---|---|---|
 | GET | `/training/defaults` | | `BriefOut` | Réponses proposées par l'assistant |
 | POST | `/training/preview` | `BriefIn` | `PreviewOut` | Plan construit, dossards retenus (`marks`), contrôles (`goal` : un objectif, pas une règle) et conseils ; n'écrit rien, même avec un plan en cours. 400 si le plan est impossible |
-| GET | `/training/current` | | `{"plan": PlanDetailOut \| null}` | Plan en cours, semaines et séances |
+| GET | `/training/current` | | `{"plan": PlanDetailOut \| null}` | Plan en cours, semaines et séances ; ajoute les semaines à venir qui manquent |
 | GET | `/training/today` | | `TodayOut` | Séances du jour et séances sans réponse des sept derniers jours |
+| GET | `/training/season` | | `{"weeks": SeasonWeekOut[]}` | Douze mois ; `number` vide : semaine projetée, rien n'est écrit |
+| GET | `/training/plans/{id}/settings` | | `SettingsOut` | Réglages d'un plan continu |
+| PUT | `/training/plans/{id}/settings` | `SettingsIn` | `SettingsOut` | Pour les semaines pas encore détaillées |
+| POST | `/training/plans/{id}/convert` | `{"restart"}` | `PlanDetailOut` | Ancien plan → continu ; `restart` : nouvelles règles dès lundi prochain |
 | GET | `/training/plans?archived=false` | | `PlanOut[]` | Plans en cours ou archivés |
 | POST | `/training/plans` | `BriefIn` | `201 PlanDetailOut` | Construit et enregistre ; 400 si un plan est en cours |
 | GET | `/training/plans/{id}` | | `PlanDetailOut` | Un plan |

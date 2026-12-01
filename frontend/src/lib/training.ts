@@ -15,9 +15,6 @@ export const SPORTS = {
 
 export const CORE_SPORTS: readonly CoreSport[] = ["swim", "bike", "run"];
 
-/** Objectif hebdomadaire 2/2/3 : rappelé à l'écran, calculé et vérifié par le serveur. */
-export const MINIMUMS: Record<CoreSport, number> = { swim: 2, bike: 2, run: 3 };
-
 export const PHASES = {
   base: "Base",
   develop: "Développement",
@@ -75,3 +72,5 @@ export function durationText(minutes: number): string {
 }
 
 export const percent = (rate: number) => `${Math.round(rate * 100)} %`;
+
+export const DAY_NAMES = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];

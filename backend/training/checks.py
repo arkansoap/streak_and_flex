@@ -8,7 +8,7 @@ la base. Les chiffres des dossards sont recopiés ici exprès : lus dans `season
 passerait inaperçue.
 
 Une règle (`goal` faux) ne doit jamais être trahie par le constructeur. Un objectif (`goal` vrai),
-comme le 2/2/3, se tient quand le temps le permet et s'affiche sinon.
+comme les séances par sport, se tient quand le temps le permet et s'affiche sinon.
 """
 
 from __future__ import annotations
@@ -101,24 +101,39 @@ def _near(week: WeekLines, mark: Mark, before: int, after: int) -> bool:
 
 
 def suspended(week: WeekLines, marks: list[Mark]) -> bool:
-    """Le 2/2/3 ne s'applique pas : course principale, ou abords d'un gros dossard secondaire."""
+    """L'objectif par sport ne s'applique pas : course principale, ou abords d'un gros dossard."""
     return week.special or any(
-        _near(week, m, LEAD[m.weight], NO_HARD[m.weight])
+        _near(week, m, 0 if m.main else LEAD[m.weight], NO_HARD[m.weight])
         for m in marks
-        if not m.main and m.weight in HEAVY
+        if m.weight in HEAVY
     )
 
 
-def missing(week: WeekLines, marks: list[Mark] | None = None) -> dict[str, int]:
-    """Séances qui manquent au 2/2/3 de la semaine (vide si tenu, ou s'il est suspendu)."""
+def targets(week: WeekLines, runs: int = 3) -> dict[str, int]:
+    """Séances visées par sport ; moins de courses les semaines allégées ou d'affûtage."""
+    base = week.phase in (Phase.BASE, Phase.DEVELOP, Phase.SPECIFIC) and not week.light
+    return {**SPORT_MINIMUMS, Sport.RUN: runs if base else min(runs, SPORT_MINIMUMS[Sport.RUN])}
+
+
+def missing(week: WeekLines, marks: list[Mark] | None = None, runs: int = 3) -> dict[str, int]:
+    """Séances qui manquent à l'objectif de la semaine (vide si tenu, ou s'il est suspendu)."""
     if suspended(week, marks or []):
         return {}
     counts = sport_counts(week.lines)
-    return {s: low - counts[s] for s, low in SPORT_MINIMUMS.items() if counts[s] < low}
+    return {s: low - counts[s] for s, low in targets(week, runs).items() if counts[s] < low}
 
 
 def training_minutes(week: WeekLines) -> int:
     return sum(x.duration for x in week.lines if x.role not in (Role.RECOVERY, Role.RACE))
+
+
+def load_minutes(week: WeekLines) -> int:
+    """La charge : natation, vélo et course à pied. Le renfo ne la fait pas monter."""
+    return sum(x.duration for x in _loaded(week.lines))
+
+
+def _loaded(lines: list[Line]) -> list[Line]:
+    return [x for x in _training(lines) if x.role != Role.STRENGTH]
 
 
 def _training(lines: list[Line]) -> list[Line]:
@@ -126,7 +141,10 @@ def _training(lines: list[Line]) -> list[Line]:
 
 
 def check_plan(
-    weeks: list[WeekLines], marks: list[Mark] | None = None, rest_days: bool = True
+    weeks: list[WeekLines],
+    marks: list[Mark] | None = None,
+    runs: int = 3,
+    rest_days: bool = True,
 ) -> list[Check]:
     """Toutes les contraintes, chacune avec les semaines en défaut."""
     marks = marks or []
@@ -155,10 +173,10 @@ def check_plan(
             if hard and tomorrow and any(x.role != Role.RACE for x in [*hard, *tomorrow]):
                 broken["hard_row"].add(week.number)
             for sport, number in Counter(x.sport for x in _training(lines)).items():
-                big = training_minutes(week) >= DOUBLE_RUN_MINUTES
+                big = load_minutes(week) >= DOUBLE_RUN_MINUTES
                 if number > (2 if sport == Sport.RUN and big else 1):
                     broken["double"].add(week.number)
-            for mark in sides:
+            for mark in marks:
                 gap = (day - mark.date).days
                 if 0 < gap <= REST[mark.weight] and _training(lines):
                     broken["recover"].add(week.number)
@@ -173,15 +191,16 @@ def check_plan(
         if hard_days > MAX_HARD_DAYS:
             broken["hard_count"].add(week.number)
 
-    _check_load(weeks, sides, by_day, broken)
+    _check_load(weeks, marks, by_day, broken)
     _check_shocks(weeks, marks, broken)
-    low = [w.number for w in weeks if missing(w, marks)]
+    low = [w.number for w in weeks if missing(w, marks, runs)]
+    aim = f"2 natations, 2 vélos et {runs} courses à pied (3 les semaines allégées)"
 
     def rule(code: str, text: str) -> Check:
         return Check(code, not broken[code], text, sorted(broken[code]))
 
     checks = [
-        Check("minimum", not low, "2 natations, 2 vélos et 3 courses à pied", low, goal=True),
+        Check("minimum", not low, aim, low, goal=True),
         rule("count", "Quinze séances au plus"),
         rule("hard_day", "Jamais deux séances dures le même jour"),
         rule("hard_row", "Jamais deux jours durs de suite"),
@@ -190,9 +209,10 @@ def check_plan(
         rule("ramp", "Charge en hausse de 10 % au plus"),
         rule("empty", "Une séance ou une récupération chaque jour"),
     ]
+    if marks:
+        checks.append(rule("recover", "La récupération après chaque dossard est respectée"))
     if sides:
         checks += [
-            rule("recover", "La récupération après chaque dossard est respectée"),
             rule("taper", "La charge est allégée avant chaque gros dossard"),
             rule("resume", "La reprise après un gros dossard est progressive"),
         ]
@@ -203,8 +223,9 @@ def check_plan(
     return checks
 
 
-def _check_load(weeks, sides, by_day, broken) -> None:
+def _check_load(weeks, marks, by_day, broken) -> None:
     """Hausse, reprise et allègement, rapportés à la plus grosse semaine ordinaire déjà faite."""
+    sides = [m for m in marks if not m.main]
     peak = 0
     peaks: dict[date, int] = {}
     previous: WeekLines | None = None
@@ -213,10 +234,10 @@ def _check_load(weeks, sides, by_day, broken) -> None:
         if week.special:
             previous = week
             continue
-        minutes = training_minutes(week)
+        minutes = load_minutes(week)
         if peak and minutes > peak * RAMP_LIMIT:
             broken["ramp"].add(week.number)
-        heavy = [m for m in sides if m.weight in HEAVY]
+        heavy = [m for m in marks if m.weight in HEAVY]
         before = previous and any(_near(previous, m, 0, NO_HARD[m.weight]) for m in heavy)
         still = any(_near(week, m, 0, NO_HARD[m.weight]) for m in heavy)
         if before and not still and peak and minutes > peak * RESUME_LIMIT:
@@ -225,7 +246,9 @@ def _check_load(weeks, sides, by_day, broken) -> None:
         # ces semaines paraissent trop légères pour servir de référence aux suivantes.
         raced = any(x.sport == Sport.RACE for x in week.lines)
         lowered = any(
-            _near(week, m, LEAD[m.weight], NO_HARD[m.weight]) for m in sides if m.weight != "light"
+            _near(week, m, 0 if m.main else LEAD[m.weight], NO_HARD[m.weight])
+            for m in marks
+            if m.weight != "light"
         )
         if not raced and not lowered:
             peak = max(peak, minutes)
@@ -237,7 +260,7 @@ def _check_load(weeks, sides, by_day, broken) -> None:
         inside = [w for w in weeks if w.monday <= days[-1] + timedelta(days=6) and not w.special]
         reference = peaks[inside[-1].monday] if inside else 0
         ordinary = [d for d in days if any(0 <= (d - w.monday).days < 7 for w in inside)]
-        total = sum(x.duration for d in ordinary for x in _training(by_day.get(d, [])))
+        total = sum(x.duration for d in ordinary for x in _loaded(by_day.get(d, [])))
         if reference and total > reference * TAPER_LIMIT + 1:
             broken["taper"].update(
                 w.number for w in inside if any(0 <= (d - w.monday).days < 7 for d in days)

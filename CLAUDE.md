@@ -56,7 +56,9 @@ si uv se plaint d'un venv étranger.
 - Entraînement (`backend/training/`, docs/TRAINING.md) : le plan est construit par `season.py`,
   `layout.py` et `builder.py` (fonctions pures, déterministes, sans IA) et jugé par `checks.py`, qui
   ne partage pas leur code ni leurs chiffres : ne jamais faire importer l'un par l'autre. Le nombre
-  de séances (3 à 15) est un résultat, jamais une réponse ; 2/2/3 est un objectif, pas un refus. Suivi dans `services.py` ; une validation
+  de séances (3 à 15) est un résultat, jamais une réponse ; 2/2/5 est un objectif, pas un refus. Le
+  plan est continu : `extend` doit donner la même suite que `build` d'un coup (test dédié), et
+  `keep_ahead` ne touche jamais une semaine existante. Suivi dans `services.py` ; une validation
   peut améliorer la coche du streak, jamais la baisser.
 - Banque de séances (`training/blocks.py`, `catalog.py`, `bank.py`) : une séance est une suite de
   blocs ; durée, difficulté et texte s'en déduisent côté serveur, jamais dans le front. Une clé de

@@ -20,6 +20,8 @@ import { ContractFormPage } from "./pages/ContractFormPage";
 import { ContractsPage } from "./pages/ContractsPage";
 import { RaceFormPage } from "./pages/RaceFormPage";
 import { RacesPage } from "./pages/RacesPage";
+import { SeasonPage } from "./pages/SeasonPage";
+import { PlanSettingsPage } from "./pages/PlanSettingsPage";
 import { StreakDetailPage } from "./pages/StreakDetailPage";
 import { StreakFormPage } from "./pages/StreakFormPage";
 import { StreaksPage } from "./pages/StreaksPage";
@@ -29,7 +31,7 @@ import { TemplateImportPage } from "./pages/TemplateImportPage";
 import { TodayPage } from "./pages/TodayPage";
 import { TrainingBuilderPage } from "./pages/TrainingBuilderPage";
 import { TrainingLibraryPage } from "./pages/TrainingLibraryPage";
-import { TrainingLayout, TrainingPlanPage, TrainingWeekPage } from "./pages/TrainingPages";
+import { TrainingLayout, TrainingWeekPage } from "./pages/TrainingPages";
 
 export function App() {
   return (
@@ -60,10 +62,12 @@ export function App() {
         </Route>
         <Route path="entrainement" element={<TrainingLayout />}>
           <Route index element={<TrainingWeekPage />} />
-          <Route path="plan" element={<TrainingPlanPage />} />
+          <Route path="saison" element={<SeasonPage />} />
+          <Route path="plan" element={<Navigate to="/entrainement/saison" replace />} />
           <Route path="dossards" element={<RacesPage />} />
           <Route path="banque" element={<TrainingLibraryPage />} />
         </Route>
+        <Route path="entrainement/reglages" element={<PlanSettingsPage />} />
         <Route path="entrainement/dossards/nouveau" element={<RaceFormPage />} />
         <Route path="entrainement/dossards/:id" element={<RaceFormPage />} />
         <Route path="entrainement/banque/nouvelle" element={<TemplateFormPage />} />

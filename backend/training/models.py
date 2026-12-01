@@ -106,7 +106,10 @@ class Plan(models.Model):
         "contracts.Contract", null=True, blank=True, on_delete=models.SET_NULL, related_name="plans"
     )
     brief = models.JSONField(
-        default=dict, help_text="Réponses données à l'assistant, pour reconstruire plus tard."
+        default=dict, help_text="Réglages du plan : disponibilités, volume, envies."
+    )
+    continuous = models.BooleanField(
+        default=False, help_text="Sans date de fin : l'app ajoute seule les semaines à venir."
     )
     archived_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -132,6 +135,9 @@ class Week(models.Model):
     phase = models.CharField(max_length=10, choices=Phase.choices)
     light = models.BooleanField(default=False, help_text="Semaine allégée.")
     focus = models.CharField(max_length=200, blank=True, help_text="Objectif de la semaine.")
+    state = models.JSONField(
+        default=dict, blank=True, help_text="État du constructeur après elle, pour continuer."
+    )
 
     class Meta:
         ordering = ["number"]
@@ -164,6 +170,9 @@ class Session(models.Model):
     auto = models.BooleanField(
         default=False,
         help_text="Récupération posée par l'app sur un jour vide, retirée s'il se remplit.",
+    )
+    touched = models.BooleanField(
+        default=False, help_text="Ajoutée, déplacée ou modifiée à la main : l'app n'y touche plus."
     )
     result = models.CharField(max_length=10, choices=Result.choices, default=Result.TODO)
     note = models.TextField(blank=True)

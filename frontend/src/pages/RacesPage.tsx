@@ -31,12 +31,12 @@ export function RacesPage() {
         </Link>
         {all.length > 0 && (
           <Link to="/entrainement/nouveau" className="btn">
-            Voir l'effet sur un plan
+            Simuler un plan
           </Link>
         )}
       </div>
       <p className="muted small">
-        L'assistant en tient compte quand il construit un plan. Un plan déjà créé ne change pas quand tu modifies un dossard ici.
+        Le plan suit tes dossards dans les semaines à venir. Les semaines déjà détaillées ne changent pas quand tu en modifies un.
       </p>
 
       {all.length === 0 && (

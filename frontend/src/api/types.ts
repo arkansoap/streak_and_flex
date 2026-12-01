@@ -401,15 +401,8 @@ export interface BriefDay {
   busy?: string[];
 }
 
-/** Les réponses de l'assistant : mêmes réponses, même plan, en aperçu comme à la création. */
-export interface TrainingBrief {
-  title: string;
-  goal: string;
-  start: string;
-  weeks: number;
-  /** Le dossard principal ; `null` : plan d'entretien. Les autres dossards s'ajoutent d'eux-mêmes. */
-  race_id: number | null;
-  with_maybe: boolean;
+/** Les réglages d'un plan continu, modifiables à tout moment. */
+export interface PlanSettings {
   ref_10k: string;
   days: BriefDay[];
   rest_day: number;
@@ -417,9 +410,33 @@ export interface TrainingBrief {
   minutes: Record<CoreSport, number>;
   emphasis: CoreSport | "";
   strength: number;
+  /** Courses à pied visées une semaine de base. */
+  runs: number;
   trail: boolean;
+}
+
+/** Les réponses de l'assistant : mêmes réponses, mêmes dossards, même plan. */
+export interface TrainingBrief extends PlanSettings {
+  title: string;
+  goal: string;
+  start: string;
+  /** Seulement pour l'aperçu : simule les dossards envisagés. */
+  with_maybe: boolean;
   streak_id: number | null;
   contract_id: number | null;
+}
+
+/** Une semaine de la saison. `number` est `null` tant qu'elle n'est pas détaillée. */
+export interface SeasonWeek {
+  monday: string;
+  number: number | null;
+  phase: Phase;
+  light: boolean;
+  shock: boolean;
+  focus: string;
+  minutes: number;
+  sessions: number;
+  races: { date: string; name: string; weight: RaceWeight; main: boolean }[];
 }
 
 export interface PlanCheck {
@@ -483,6 +500,8 @@ export interface Completion {
 
 export interface TrainingWeek extends WeekCore {
   counts: Record<CoreSport, number>;
+  /** Séances visées par sport cette semaine. */
+  targets: Record<CoreSport, number>;
   /** `Partial<…>` : seules les clés des sports qui manquent sont présentes. */
   missing: Partial<Record<CoreSport, number>>;
   completion: Completion;
@@ -497,6 +516,8 @@ export interface TrainingPlan {
   race_date: string | null;
   start_date: string;
   end_date: string;
+  /** Sans date de fin. `false` : un plan d'avant, à convertir. */
+  continuous: boolean;
   days_to_race: number | null;
   archived: boolean;
   deletable: boolean;

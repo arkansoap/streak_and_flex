@@ -1,10 +1,10 @@
 /**
- * L'onglet Entraînement : un gabarit (titre + quatre vues) et deux de ses vues, la semaine et
- * le plan. Les autres sont les dossards (RacesPage) et la banque de séances
- * (TrainingLibraryPage) ; l'assistant de création a sa propre page (TrainingBuilderPage).
+ * L'onglet Entraînement : un gabarit (titre + quatre vues), la vue semaine, et ce que la vue
+ * saison (SeasonPage) partage avec elle. Les autres vues sont les dossards (RacesPage) et la banque
+ * (TrainingLibraryPage) ; l'assistant a sa propre page (TrainingBuilderPage).
  *
  * La semaine affichée est dans l'adresse (`?semaine=4`) : le bouton Retour et un lien depuis
- * la vue Plan fonctionnent sans état à gérer. En Vue, ce serait `route.query.semaine`.
+ * la vue Saison fonctionnent sans état à gérer. En Vue, ce serait `route.query.semaine`.
  */
 
 import { useState } from "react";
@@ -17,7 +17,7 @@ import { useStreaks } from "../hooks/useStreaks";
 import { useAddSession, useArchivedPlans, useCurrentPlan, useDeletePlan, useUpdatePlan } from "../hooks/useTraining";
 import { addDays, formatDay, formatLong, formatShort, todayIso } from "../lib/dates";
 import { errorMessage } from "../lib/status";
-import { CORE_SPORTS, MINIMUMS, PHASES, SPORTS, durationText, percent } from "../lib/training";
+import { CORE_SPORTS, PHASES, SPORTS, durationText, percent } from "../lib/training";
 
 const tabClass = ({ isActive }: { isActive: boolean }) => `btn ${isActive ? "btn-active" : ""}`;
 
@@ -30,8 +30,8 @@ export function TrainingLayout() {
           <NavLink to="/entrainement" end className={tabClass}>
             Semaine
           </NavLink>
-          <NavLink to="/entrainement/plan" className={tabClass}>
-            Plan
+          <NavLink to="/entrainement/saison" className={tabClass}>
+            Saison
           </NavLink>
           <NavLink to="/entrainement/dossards" className={tabClass}>
             Dossards
@@ -46,7 +46,7 @@ export function TrainingLayout() {
   );
 }
 
-function NoPlan() {
+export function NoPlan() {
   return (
     <div className="empty">
       <h2>Pas de plan en cours</h2>
@@ -55,6 +55,20 @@ function NoPlan() {
         Construire un plan
       </Link>
     </div>
+  );
+}
+
+/** Semaine demandée au-delà des semaines détaillées : la saison prend le relais. */
+function Beyond({ plan, week }: { plan: TrainingPlanDetail; week: TrainingWeek }) {
+  if (!plan.continuous || week.number !== plan.weeks[plan.weeks.length - 1].number) return null;
+  return (
+    <p className="muted small">
+      Dernière semaine détaillée : une nouvelle s'ajoute chaque lundi. La suite est dans la{" "}
+      <Link to="/entrainement/saison" className="link-inline">
+        saison
+      </Link>
+      .
+    </p>
   );
 }
 
@@ -98,7 +112,8 @@ function WeekView({ plan, week }: { plan: TrainingPlanDetail; week: TrainingWeek
           </WeekLink>
         </div>
         <h2 className="agenda-title">
-          Semaine {week.number}/{last}
+          Semaine {week.number}
+          {!plan.continuous && `/${last}`}
           <span className="muted small">
             {formatShort(week.monday)} – {formatShort(addDays(week.monday, 6))}
           </span>
@@ -121,6 +136,7 @@ function WeekView({ plan, week }: { plan: TrainingPlanDetail; week: TrainingWeek
           <DayRow key={day} day={day} plan={plan} week={week} />
         ))}
       </ol>
+      <Beyond plan={plan} week={week} />
     </div>
   );
 }
@@ -140,7 +156,7 @@ function WeekLink({ to, disabled, label, children }: { to: number; disabled: boo
   );
 }
 
-/** L'objectif 2/2/3 de la semaine, le volume et ce qui est fait. Tout est calculé par le serveur. */
+/** L'objectif par sport de la semaine, le volume et ce qui est fait. Tout est calculé par le serveur. */
 function WeekCounts({ week }: { week: TrainingWeek }) {
   const gaps = CORE_SPORTS.filter((sport) => week.missing[sport]);
   return (
@@ -149,7 +165,7 @@ function WeekCounts({ week }: { week: TrainingWeek }) {
         {CORE_SPORTS.map((sport) => (
           <li key={sport} className={`badge ${week.missing[sport] ? "badge-warning" : "badge-neutral"}`}>
             {SPORTS[sport].emoji} {SPORTS[sport].label} {week.counts[sport]}
-            {!week.exempt && `/${MINIMUMS[sport]}`}
+            {!week.exempt && `/${week.targets[sport]}`}
           </li>
         ))}
         <li className="badge badge-neutral">⏱️ {durationText(week.minutes)}</li>
@@ -161,10 +177,10 @@ function WeekCounts({ week }: { week: TrainingWeek }) {
       </ul>
       {gaps.length > 0 && (
         <p className="notice notice-warning small">
-          Sous l'objectif 2/2/3 : il manque {gaps.map((sport) => `${week.missing[sport]} × ${SPORTS[sport].label.toLowerCase()}`).join(", ")}.
+          Sous l'objectif : il manque {gaps.map((sport) => `${week.missing[sport]} × ${SPORTS[sport].label.toLowerCase()}`).join(", ")}.
         </p>
       )}
-      {week.exempt && <p className="muted small">L'objectif 2/2/3 est suspendu cette semaine.</p>}
+      {week.exempt && <p className="muted small">L'objectif de séances par sport est suspendu cette semaine.</p>}
     </>
   );
 }
@@ -206,49 +222,6 @@ function DayRow({ day, plan, week }: { day: string; plan: TrainingPlanDetail; we
   );
 }
 
-export function TrainingPlanPage() {
-  const current = useCurrentPlan();
-  if (current.isPending) return <p className="muted">Chargement…</p>;
-  if (current.isError) return <p className="error">{errorMessage(current.error)}</p>;
-  const { plan } = current.data;
-  return (
-    <div className="section training-week">
-      {plan ? <PlanView plan={plan} /> : <NoPlan />}
-      <ArchivedPlans />
-    </div>
-  );
-}
-
-function PlanView({ plan }: { plan: TrainingPlanDetail }) {
-  const peak = Math.max(...plan.weeks.map((w) => w.minutes), 1);
-  const now = currentWeek(plan.weeks).number;
-  return (
-    <>
-      <PlanHeader plan={plan} />
-      <Checks checks={plan.checks} />
-      <section className="panel section">
-        <h2>Semaines</h2>
-        <ol className="plain plan-weeks">
-          {plan.weeks.map((week, index) => (
-            <li key={week.number}>
-              {plan.weeks[index - 1]?.phase !== week.phase && <h3 className="plan-phase">{PHASES[week.phase]}</h3>}
-              <Link to={`/entrainement?semaine=${week.number}`} className={`plan-week ${week.number === now ? "is-today" : ""}`} aria-current={week.number === now ? "true" : undefined}>
-                <span className="plan-week-name">
-                  S{week.number} <span className="muted small">{formatShort(week.monday)}</span>
-                </span>
-                <VolumeBar minutes={week.minutes} peak={peak} light={week.light} />
-                <span className="plan-week-rate small">
-                  {week.completion.due > 0 ? `${week.completion.done}/${week.completion.due} ✓` : week.number === now ? "en cours" : ""}
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ol>
-      </section>
-    </>
-  );
-}
-
 export function VolumeBar({ minutes, peak, light }: { minutes: number; peak: number; light: boolean }) {
   return (
     <span className="volume">
@@ -286,7 +259,7 @@ export function Checks({ checks }: { checks: PlanCheck[] }) {
   );
 }
 
-function PlanHeader({ plan }: { plan: TrainingPlanDetail }) {
+export function PlanHeader({ plan }: { plan: TrainingPlanDetail }) {
   const navigate = useNavigate();
   const update = useUpdatePlan(plan.id);
   const remove = useDeletePlan(plan.id);
@@ -305,7 +278,7 @@ function PlanHeader({ plan }: { plan: TrainingPlanDetail }) {
           </span>
         )}
         <span>
-          {formatShort(plan.start_date)} → {formatDay(plan.end_date)}
+          {plan.continuous ? `Depuis le ${formatDay(plan.start_date)}, sans date de fin` : `${formatShort(plan.start_date)} → ${formatDay(plan.end_date)}`}
         </span>
         {plan.streak && (
           <Link to={`/streaks/${plan.streak.id}`} className="link-inline">
@@ -443,7 +416,7 @@ export function PlanLinks({ streakId, contractId, onChange }: PlanLinksProps) {
   );
 }
 
-function ArchivedPlans() {
+export function ArchivedPlans() {
   const archived = useArchivedPlans();
   if (!archived.data || archived.data.length === 0) return null;
   return (

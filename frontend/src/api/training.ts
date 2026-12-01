@@ -7,10 +7,12 @@ import type {
   ImportDraft,
   PlanPatch,
   PlanPreview,
+  PlanSettings,
   Race,
   RaceInput,
   RaceList,
   RacePreview,
+  SeasonWeek,
   SessionInput,
   SessionResult,
   SessionTemplate,
@@ -69,3 +71,10 @@ export const saveRace = (id: number | null, input: RaceInput) =>
 export const deleteRace = (id: number) => api<void>(`/training/races/${id}`, { method: "DELETE" });
 export const previewRace = (id: number | null, input: RaceInput) =>
   api<RacePreview>(`/training/races/preview${id ? `?race_id=${id}` : ""}`, { method: "POST", json: input });
+
+export const getSeason = () => api<{ weeks: SeasonWeek[] }>("/training/season");
+export const getSettings = (planId: number) => api<PlanSettings>(`/training/plans/${planId}/settings`);
+export const saveSettings = (planId: number, settings: PlanSettings) =>
+  api<PlanSettings>(`/training/plans/${planId}/settings`, { method: "PUT", json: settings });
+export const convertPlan = (planId: number, restart: boolean) =>
+  api<TrainingPlanDetail>(`/training/plans/${planId}/convert`, { method: "POST", json: { restart } });

@@ -2,9 +2,9 @@
 Ce que les dossards imposent au plan, jour par jour.
 
 Avant une course on allège, après on récupère, et plus elle est grosse plus c'est long. La
-récupération passe avant tout : quand deux périodes se recouvrent, la plus légère gagne. La
-course principale du plan a son propre affûtage (phases du constructeur) ; seuls ses abords
-immédiats et ses week-ends chocs sont gérés ici.
+récupération passe avant tout : quand deux périodes se recouvrent, la plus légère gagne. Une
+course principale a son propre affûtage (phases du constructeur) ; ici on gère sa veille, ses
+week-ends chocs et sa récupération.
 
 Fonctions pures. `checks.py` a sa propre copie de ces chiffres et ne lit pas ce fichier.
 """
@@ -53,6 +53,9 @@ class Event:
     weight: str = Weight.LIGHT
     weekend: int | None = None
     main: bool = False
+    # Pour l'allure des séances : temps visé (s) et distance, quand la course est sur route.
+    goal: float | None = None
+    km: float | None = None
 
     @property
     def heavy(self) -> bool:
@@ -90,9 +93,9 @@ class Season:
     def rate(self, day: date) -> float:
         """Part de la charge ordinaire permise ce jour-là."""
         rates = [1.0]
-        for event in self.sides:
+        for event in self.events:
             gap = (day - event.date).days
-            if gap < 0:
+            if gap < 0 and not event.main:
                 rates.append(_rate(BEFORE[event.weight], -gap))
             elif gap > 0:
                 rates.append(_rate(AFTER[event.weight], gap))
@@ -121,7 +124,7 @@ class Season:
         return min(limits, default=None)
 
     def no_run(self, day: date) -> bool:
-        return any(0 < (day - e.date).days <= NO_RUN_AFTER.get(e.weight, 0) for e in self.sides)
+        return any(0 < (day - e.date).days <= NO_RUN_AFTER.get(e.weight, 0) for e in self.events)
 
     # --- Une semaine ---
 
@@ -139,10 +142,10 @@ class Season:
         return self._touches(monday, [e for e in self.sides if e.heavy], True, False)
 
     def recovering(self, monday: date) -> list[Event]:
-        return self._touches(monday, [e for e in self.sides if e.heavy], False, True)
+        return self._touches(monday, [e for e in self.events if e.heavy], False, True)
 
     def suspended(self, monday: date) -> bool:
-        """Le 2/2/3 ne s'applique pas : allègement ou récupération d'un gros dossard."""
+        """L'objectif par sport ne s'applique pas : allègement ou récupération d'un gros dossard."""
         return bool(self.tapering(monday) or self.recovering(monday))
 
     def disturbed(self, monday: date) -> bool:
@@ -150,7 +153,12 @@ class Season:
         sides = [e for e in self.sides if e.weight != Weight.LIGHT]
         week = [monday + timedelta(days=i) for i in range(7)]
         raced = any(e.date in week for e in self.sides)
-        return raced or bool(self._touches(monday, sides, True, True))
+        mains = [e for e in self.events if e.main and e.weight != Weight.LIGHT]
+        return (
+            raced
+            or bool(self._touches(monday, sides, True, True))
+            or bool(self._touches(monday, mains, False, True))
+        )
 
     def resuming(self, monday: date) -> bool:
         """Première semaine entière après la récupération d'un gros dossard."""

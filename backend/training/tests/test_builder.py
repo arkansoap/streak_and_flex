@@ -4,12 +4,23 @@ règle n'est trahie. Les objectifs (2/2/3) se tiennent quand le temps le permet.
 """
 
 import random
+from dataclasses import replace
 from datetime import date, time, timedelta
 
 import pytest
 
 from training import blocks, catalog, layout, library, races, season
-from training.builder import MIN_WEEKS, Brief, BuilderError, Day, Event, FixedSlot, build
+from training.builder import (
+    MIN_WEEKS,
+    Brief,
+    BuilderError,
+    Day,
+    Event,
+    FixedSlot,
+    PastWeek,
+    build,
+    extend,
+)
 from training.checks import Line, Mark, WeekLines, check_plan, sport_counts
 from training.models import ROLE_SPORT, TRIATHLONS, Phase, Race, RaceKind, Role, Sport
 
@@ -59,8 +70,7 @@ def lines(weeks):
 
 
 def marks(b):
-    events = [*([b.main] if b.main else []), *b.sides]
-    return [Mark(e.date, e.weight, e.main, e.weekend) for e in events]
+    return [Mark(e.date, e.weight, e.main, e.weekend) for e in b.events]
 
 
 def failed(weeks, b=None):
@@ -69,7 +79,7 @@ def failed(weeks, b=None):
 
 
 def unmet(weeks, b=None):
-    checks = check_plan(lines(weeks), marks(b) if b else None)
+    checks = check_plan(lines(weeks), marks(b) if b else None, b.runs if b else 5)
     return [week for c in checks if c.goal for week in c.weeks]
 
 
@@ -402,6 +412,7 @@ def random_brief(rng):
         ref_10k=rng.choice([None, 2280.0, 3300.0]),
         emphasis=rng.choice(["", Sport.RUN, Sport.SWIM, Sport.BIKE]),
         strength=rng.choice([0, 1, 2]),
+        runs=rng.choice([3, 4, 5, 5, 6]),
         trail=rng.random() < 0.3,
         library=rng.choice([catalog.ENTRIES, catalog.ENTRIES, random_bank(rng), []]),
     )
@@ -491,6 +502,13 @@ def test_the_number_of_sessions_rises_by_two_at_most():
         best = max(best, number)
 
 
+def test_strength_does_not_eat_the_training():
+    """Ajouter du renfo ne raccourcit rien : il n'entre pas dans la charge."""
+    without, with_ = build(brief()), build(brief(strength=2))
+    assert all(b.load >= 0.93 * a.load for a, b in zip(without, with_, strict=True))
+    assert all(w.load == w.minutes for w in without)
+
+
 def test_a_day_can_be_limited():
     d = days()
     d[2] = Day(150, 1)
@@ -515,7 +533,7 @@ def test_a_second_run_the_same_day_needs_ten_hours():
             for d in range(7)
         )
     ]
-    assert doubled and all(w.minutes >= 600 for w in doubled)
+    assert doubled and all(w.load >= 600 for w in doubled)
     assert failed(big) == []
 
 
@@ -547,6 +565,175 @@ def test_two_long_sessions_do_not_share_a_day():
     for week in build(brief()):
         longs = [s.date for s in week.training if s.role in (Role.RUN_LONG, Role.BIKE_LONG)]
         assert len(longs) == len(set(longs))
+
+
+# --- La course à pied d'abord ------------------------------------------------------------
+
+
+def run_count(week):
+    return sum(s.sport == Sport.RUN for s in week.training)
+
+
+def test_base_weeks_have_five_runs_and_light_ones_fewer():
+    weeks = build(brief())
+    base = [w for w in weeks if w.phase in (Phase.BASE, Phase.DEVELOP, Phase.SPECIFIC)]
+    assert all(run_count(w) >= 5 for w in base if not w.light)
+    assert all(3 <= run_count(w) <= 4 for w in base if w.light)
+    assert all(3 <= run_count(w) <= 5 for w in weeks if w.phase == Phase.TAPER)
+    assert unmet(weeks, brief()) == []
+
+
+@pytest.mark.parametrize("runs", [3, 4, 5, 6])
+def test_the_number_of_runs_can_be_chosen(runs):
+    weeks = build(brief(runs=runs, minutes={Sport.RUN: 200, Sport.BIKE: 120, Sport.SWIM: 60}))
+    base = [w for w in weeks if w.phase == Phase.BASE and not w.light]
+    assert all(run_count(w) >= runs for w in base)
+
+
+def test_five_runs_do_not_inflate_the_load():
+    """Son volume réel : 2 h 30 à pied, 2 h de vélo, 1 h de natation. Le total ne gonfle pas."""
+    volume = {Sport.RUN: 150, Sport.BIKE: 120, Sport.SWIM: 60}
+    first = build(brief(minutes=volume))[0]
+    assert run_count(first) == 5 and first.minutes <= 330 * 1.1
+    running = sum(s.duration for s in first.training if s.sport == Sport.RUN)
+    assert running >= first.minutes * 0.45
+
+
+# --- Plan continu -----------------------------------------------------------------------
+
+
+def chain(horizon=70, gap=26, **changes):
+    """Deux courses principales, puis l'entretien."""
+    second = main(RaceKind.HALF, weeks=16 + gap, weight="medium")
+    return brief(horizon=horizon, later=[second], **changes)
+
+
+def past(weeks):
+    return [
+        PastWeek(w.number, w.monday, w.phase, w.light, w.sessions, w.load, w.load, False, w.state)
+        for w in weeks
+    ]
+
+
+def rows(weeks):
+    return [
+        (w.monday, w.phase, w.light, [(s.date, s.title, s.duration, s.hard) for s in w.sessions])
+        for w in weeks
+    ]
+
+
+LONG_AGO = date(2020, 1, 6)
+
+
+def test_a_continuous_plan_goes_from_race_to_race():
+    b = chain()
+    weeks = build(b)
+    assert len(weeks) == 70 and failed(weeks, b) == []
+    assert sum(w.phase == Phase.RACE for w in weeks) == 2
+    phases = [w.phase for w in weeks]
+    first = phases.index(Phase.RACE)
+    # Le marathon est « gros » : trois semaines de récupération, puis un nouveau bloc.
+    assert phases[first + 1 : first + 5] == [Phase.RECOVER] * 3 + [Phase.BASE]
+    assert phases[-1] in (Phase.BASE, Phase.DEVELOP)
+    assert [w.number for w in weeks] == list(range(1, 71))
+
+
+def test_recovery_weeks_of_a_continuous_plan_are_trained_softly():
+    weeks = build(chain())
+    recover = [w for w in weeks if w.phase == Phase.RECOVER]
+    assert any(w.training for w in recover)
+    assert not any(s.hard for w in recover[:3] for s in w.training)
+    peak = max(w.minutes for w in weeks[:14])
+    assert all(w.minutes < 0.8 * peak for w in recover)
+
+
+def test_the_pace_follows_the_race_being_prepared():
+    marathon = Event(
+        START + timedelta(weeks=16, days=-1),
+        RaceKind.MARATHON,
+        "",
+        "big",
+        None,
+        True,
+        10740,
+        42.195,
+    )
+    ten = main(RaceKind.RUN10, weeks=44, weight="light")
+    b = brief(main=marathon, later=[ten], horizon=52)
+    assert b.refs_for(marathon).goal == 10740
+    assert b.refs_for(ten).goal is None
+    texts = [s.content for w in build(b)[:15] for s in w.training]
+    assert any("4'15/km" in t for t in texts)
+
+
+def test_a_race_too_close_is_no_longer_refused():
+    b = brief(main=main(weeks=2), horizon=20)
+    weeks = build(b)
+    assert weeks[1].phase == Phase.RACE and failed(weeks, b) == []
+
+
+@pytest.mark.parametrize("cut", [1, 7, 13, 16, 18, 30, 55])
+def test_building_at_once_or_in_steps_gives_the_same_plan(cut):
+    b = chain(
+        sides=[side(10, "big", RaceKind.TRAIL, weekend=420), side(30, "huge", RaceKind.ULTRA)]
+    )
+    whole = build(b)
+    rest = extend(b, past(whole[:cut]), whole[cut].monday, LONG_AGO)
+    assert rows(rest) == rows(whole[cut:])
+
+
+def test_random_continuous_plans_hold_and_resume():
+    rng = random.Random(1201)
+    for _ in range(40):
+        b = random_brief(rng)
+        b.horizon = 30
+        if b.main:
+            gap = timedelta(weeks=26)
+            b.later = [Event(b.main.date + gap, RaceKind.HALF, "", "medium", None, True)]
+        try:
+            whole = build(b)
+        except BuilderError:
+            continue
+        assert failed(whole, b) == [], b
+        cut = rng.randrange(1, 30)
+        assert rows(extend(b, past(whole[:cut]), whole[cut].monday, LONG_AGO)) == rows(whole[cut:])
+
+
+def lived(weeks, share):
+    """Des semaines vécues, faites à `share` de ce qui était prévu."""
+    return [replace(w, minutes=round(w.planned * share), judged=True) for w in past(weeks)]
+
+
+def test_doing_less_than_planned_lowers_what_follows():
+    b = chain()
+    whole = build(b)
+    today = whole[7].monday
+    kept = extend(b, lived(whole[:7], 1), today, today)
+    less = extend(b, lived(whole[:7], 0.5), today, today)
+    assert kept[0].minutes >= 0.95 * whole[7].minutes
+    assert less[0].minutes < 0.8 * kept[0].minutes
+    long = [
+        max(s.duration for s in w.training if s.role == Role.RUN_LONG) for w in (kept[1], less[1])
+    ]
+    assert long[1] < long[0]
+
+
+def test_weeks_still_to_come_are_taken_as_planned():
+    """Huit semaines d'avance : ce qui n'est pas encore vécu ne peut pas être « pas fait »."""
+    b = chain()
+    whole = build(b)
+    today = whole[2].monday
+    done = [*lived(whole[:2], 0.3), *past(whole[2:10])]
+    rest = extend(b, done, whole[10].monday, today)
+    assert rest[0].minutes >= 0.9 * whole[10].minutes
+
+
+def test_after_a_long_break_the_load_starts_again_from_the_settings():
+    b = chain(horizon=40, main=None)
+    whole = build(b)
+    empty = [replace(w, sessions=[], minutes=0, planned=0) for w in past(whole[6:20])]
+    rest = extend(b, [*past(whole[:6]), *empty], whole[20].monday, LONG_AGO)
+    assert rest[0].minutes <= sum(b.minutes.values()) * 1.1 + 5
 
 
 # --- Dossards secondaires ---------------------------------------------------------------

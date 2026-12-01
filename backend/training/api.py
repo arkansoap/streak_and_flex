@@ -13,12 +13,21 @@ from streaks.schemas import Detail
 
 from . import bank, races, services
 from .blocks import Entry
-from .checks import check_plan, missing, sport_counts, suspended, training_minutes
+from .checks import (
+    Mark,
+    check_plan,
+    missing,
+    sport_counts,
+    suspended,
+    targets,
+    training_minutes,
+)
 from .models import Plan, Race, Result, Session, Week
 from .schemas import (
     BenchmarksIn,
     BriefIn,
     BriefOut,
+    ConvertIn,
     CurrentOut,
     ImportDraftOut,
     ImportIn,
@@ -32,9 +41,12 @@ from .schemas import (
     RacePreviewOut,
     RacesOut,
     ResultIn,
+    SeasonOut,
     SessionIn,
     SessionOut,
     SessionPatch,
+    SettingsIn,
+    SettingsOut,
     SwapIn,
     SwapOptionOut,
     TemplateFlags,
@@ -55,8 +67,9 @@ def session_out(session: Session, ref_day: date) -> dict:
     return row | {"late": services.is_late(session, ref_day)}
 
 
-def week_out(week: Week, ref_day: date) -> dict:
-    lines, marks = services.week_lines(week), services.plan_marks(week.plan)
+def week_out(week: Week, ref_day: date, marks: list[Mark]) -> dict:
+    lines, plan = services.week_lines(week), week.plan
+    runs = services.plan_runs(plan)
     sessions = list(week.sessions.all())
     return {
         "number": week.number,
@@ -67,7 +80,8 @@ def week_out(week: Week, ref_day: date) -> dict:
         "focus": week.focus,
         "minutes": training_minutes(lines),
         "counts": sport_counts(lines.lines),
-        "missing": missing(lines, marks),
+        "targets": targets(lines, runs),
+        "missing": missing(lines, marks, runs),
         "completion": services.completion(sessions, ref_day),
         "sessions": [session_out(s, ref_day) for s in sessions],
     }
@@ -77,15 +91,17 @@ def plan_out(plan: Plan, ref_day: date) -> dict:
     weeks = list(plan.weeks.all())
     sessions = [s for w in weeks for s in w.sessions.all()]
     last = weeks[-1].monday if weeks else plan.start_date
+    kind, race_date = services.plan_race(plan)
     return {
         "id": plan.id,
         "title": plan.title,
         "goal": plan.goal,
-        "race_kind": plan.race_kind,
-        "race_date": plan.race_date,
+        "race_kind": kind,
+        "race_date": race_date,
+        "continuous": plan.continuous,
         "start_date": plan.start_date,
         "end_date": last + timedelta(days=6),
-        "days_to_race": (plan.race_date - ref_day).days if plan.race_date else None,
+        "days_to_race": (race_date - ref_day).days if race_date else None,
         "archived": plan.archived_at is not None,
         "deletable": all(s.result == Result.TODO for s in sessions),
         "streak": plan.streak,
@@ -95,9 +111,9 @@ def plan_out(plan: Plan, ref_day: date) -> dict:
 
 
 def plan_detail(plan: Plan) -> dict:
-    ref_day = services.today()
+    ref_day, marks = services.today(), services.plan_marks(plan)
     return plan_out(plan, ref_day) | {
-        "weeks": [week_out(w, ref_day) for w in plan.weeks.all()],
+        "weeks": [week_out(w, ref_day, marks) for w in plan.weeks.all()],
         "checks": services.plan_checks(plan),
     }
 
@@ -131,21 +147,21 @@ def preview(request: HttpRequest, payload: BriefIn):
     brief, weeks = services.draft(data)
     return {
         "weeks": weeks,
-        "checks": check_plan(services.draft_lines(weeks), services.brief_marks(brief)),
-        "advice": services.advice(brief, weeks) + services.after_the_plan(data, weeks),
-        "marks": [*([brief.main] if brief.main else []), *brief.sides],
+        "checks": check_plan(services.draft_lines(weeks), services.brief_marks(brief), brief.runs),
+        "advice": services.advice(brief, weeks),
+        "marks": [e for e in brief.events if e.date < weeks[-1].monday + timedelta(days=7)],
     }
 
 
 @router.get("/current", response=CurrentOut, summary="Plan en cours, avec semaines et séances")
 def current(request: HttpRequest):
-    plan = services.active_plan()
+    plan = services.current_plan()
     return {"plan": plan_detail(plan) if plan else None}
 
 
 @router.get("/today", response=TodayOut, summary="Séances du jour et séances en retard")
 def today(request: HttpRequest):
-    plan = services.active_plan()
+    plan = services.current_plan()
     if plan is None:
         return {"plan": None, "week": None, "sessions": [], "late": []}
     ref_day = services.today()
@@ -157,6 +173,12 @@ def today(request: HttpRequest):
         "sessions": [session_out(s, ref_day) for s in mine],
         "late": [session_out(s, ref_day) for s in late],
     }
+
+
+@router.get("/season", response=SeasonOut, summary="Les douze mois à venir, semaine par semaine")
+def season(request: HttpRequest):
+    plan = services.current_plan()
+    return {"weeks": services.season_weeks(plan) if plan else []}
 
 
 @router.get("/plans", response=list[PlanOut], summary="Plans en cours ou archivés")
@@ -185,6 +207,39 @@ def get_plan(request: HttpRequest, plan_id: int):
 )
 def update_plan(request: HttpRequest, plan_id: int, payload: PlanPatch):
     services.update_plan(_get_plan(plan_id), payload.dict(exclude_unset=True))
+    return plan_detail(_get_plan(plan_id))
+
+
+@router.get(
+    "/plans/{plan_id}/settings",
+    response={200: SettingsOut, 400: Detail, 404: Detail},
+    summary="Réglages d'un plan continu",
+)
+def get_settings(request: HttpRequest, plan_id: int):
+    plan = _get_plan(plan_id)
+    if not plan.continuous:
+        raise services.TrainingError("Passe d'abord ce plan en plan continu.")
+    return services.settings_out(plan)
+
+
+@router.put(
+    "/plans/{plan_id}/settings",
+    response={200: SettingsOut, 400: Detail, 404: Detail},
+    summary="Change les réglages ; les semaines déjà détaillées ne changent pas",
+)
+def put_settings(request: HttpRequest, plan_id: int, payload: SettingsIn):
+    plan = _get_plan(plan_id)
+    services.save_settings(plan, payload.dict(), payload.model_dump(mode="json"))
+    return services.settings_out(plan)
+
+
+@router.post(
+    "/plans/{plan_id}/convert",
+    response={200: PlanDetailOut, 400: Detail, 404: Detail},
+    summary="Passe un ancien plan en plan continu",
+)
+def convert_plan(request: HttpRequest, plan_id: int, payload: ConvertIn):
+    services.convert(_get_plan(plan_id), payload.restart)
     return plan_detail(_get_plan(plan_id))
 
 

@@ -34,14 +34,13 @@ class DayIn(Schema):
 class BriefIn(Schema):
     """
     Réponses de l'assistant. Sert à l'aperçu et à la création : mêmes réponses, mêmes dossards,
-    même plan. `race_id` : le dossard principal, vide pour un plan d'entretien.
+    même plan. `runs` : courses à pied visées une semaine de base. `with_maybe` : l'aperçu simule
+    les dossards envisagés ; le plan créé, lui, ne suit que les dossards fermes.
     """
 
     title: str = Field("", max_length=120)
     goal: str = Field("", max_length=200)
     start: Date
-    weeks: int = Field(8, ge=1, le=60)
-    race_id: int | None = None
     with_maybe: bool = False
     ref_10k: str = Field("", max_length=12)
     days: list[DayIn] = Field(..., min_length=7, max_length=7)
@@ -49,6 +48,7 @@ class BriefIn(Schema):
     minutes: dict[CoreSport, Annotated[int, Field(ge=0, le=3000)]]
     emphasis: CoreSport | Literal[""] = ""
     strength: int = Field(0, ge=0, le=2)
+    runs: int = Field(5, ge=3, le=6)
     trail: bool = False
     streak_id: int | None = None
     contract_id: int | None = None
@@ -141,6 +141,7 @@ class WeekOut(Schema):
     focus: str
     minutes: int
     counts: dict[str, int]
+    targets: dict[str, int]
     missing: dict[str, int]
     completion: CompletionOut
     sessions: list[SessionOut]
@@ -163,6 +164,7 @@ class PlanOut(Schema):
     race_date: Date | None
     start_date: Date
     end_date: Date
+    continuous: bool
     days_to_race: int | None
     archived: bool
     deletable: bool
@@ -174,6 +176,54 @@ class PlanOut(Schema):
 class PlanDetailOut(PlanOut):
     weeks: list[WeekOut]
     checks: list[CheckOut]
+
+
+class SettingsIn(Schema):
+    """Réglages d'un plan continu. S'appliquent aux semaines pas encore détaillées."""
+
+    ref_10k: str = Field("", max_length=12)
+    days: list[DayIn] = Field(..., min_length=7, max_length=7)
+    rest_day: int = Field(0, ge=0, le=6)
+    minutes: dict[CoreSport, Annotated[int, Field(ge=0, le=3000)]]
+    emphasis: CoreSport | Literal[""] = ""
+    strength: int = Field(0, ge=0, le=2)
+    runs: int = Field(5, ge=3, le=6)
+    trail: bool = False
+
+
+class SettingsOut(SettingsIn):
+    days: list[DayOut]
+
+
+class ConvertIn(Schema):
+    """`restart` : nouvelles règles dès lundi prochain ; sinon les huit semaines prévues restent."""
+
+    restart: bool = True
+
+
+class SeasonRaceOut(Schema):
+    date: Date
+    name: str
+    weight: Race.Weight
+    main: bool
+
+
+class SeasonWeekOut(Schema):
+    """Une semaine de la saison. `number` : seulement si elle est détaillée."""
+
+    monday: Date
+    number: int | None
+    phase: Phase
+    light: bool
+    shock: bool
+    focus: str
+    minutes: int
+    sessions: int
+    races: list[SeasonRaceOut]
+
+
+class SeasonOut(Schema):
+    weeks: list[SeasonWeekOut]
 
 
 class CurrentOut(Schema):

@@ -648,3 +648,9 @@ ul.swap-options { display: grid; gap: 0.35rem; max-height: 24rem; overflow-y: au
 .race-list .badge { margin-left: 0.25rem; }
 .preview-count { text-align: right; }
 .preview-week .plan-week { grid-template-columns: 4.6rem minmax(0, 1fr) 5.2rem; }
+
+/* Saison */
+.season-note { display: flex; flex-wrap: wrap; gap: 0.2rem 0.75rem; margin: 0 0.5rem 0.3rem; }
+.season-note .badge { margin-left: 0.2rem; }
+.season-week { grid-template-columns: 4.6rem minmax(0, 1fr) 5.6rem; }
+.season-week .plan-week-name, .season-week .plan-week-rate { white-space: nowrap; }

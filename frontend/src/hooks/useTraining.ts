@@ -10,7 +10,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect, useState } from "react";
 
 import * as trainingApi from "../api/training";
-import type { PlanPatch, RaceInput, SessionInput, SessionResult, TemplateInput, TrainingBrief } from "../api/types";
+import type { PlanPatch, PlanSettings, RaceInput, SessionInput, SessionResult, TemplateInput, TrainingBrief } from "../api/types";
 import { isReady } from "../lib/races";
 import { contractKeys, streakKeys, trainingKeys } from "./keys";
 
@@ -187,4 +187,26 @@ export function useRacePreview(input: RaceInput, id: number | null) {
     staleTime: 0,
     gcTime: 0,
   });
+}
+
+export function useSeason() {
+  return useQuery({ queryKey: trainingKeys.season, queryFn: trainingApi.getSeason });
+}
+
+/** `planId` nul : pas de plan, rien à charger. */
+export function usePlanSettings(planId: number | null) {
+  return useQuery({
+    queryKey: trainingKeys.settings(planId ?? 0),
+    queryFn: () => trainingApi.getSettings(planId ?? 0),
+    enabled: planId !== null,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useSaveSettings(planId: number) {
+  return useMutation({ mutationFn: (settings: PlanSettings) => trainingApi.saveSettings(planId, settings), onSuccess: useInvalidateTraining() });
+}
+
+export function useConvertPlan(planId: number) {
+  return useMutation({ mutationFn: (restart: boolean) => trainingApi.convertPlan(planId, restart), onSuccess: useInvalidateTraining() });
 }

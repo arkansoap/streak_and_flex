@@ -14,7 +14,7 @@ Les contraintes sont revérifiées sur le résultat par `checks.py`, qui ne part
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date, time, timedelta
 
 from . import blocks as blocks_lib
@@ -42,6 +42,15 @@ from .models import LONG_TRIATHLONS, ROLE_SPORT, TRIATHLONS, Phase, Race, RaceKi
 from .season import Event, Season, monday_of
 
 MIN_WEEKS, MAX_WEEKS = 4, 52
+# Une charge faite il y a plus longtemps ne sert plus de référence.
+MEMORY_WEEKS = 12
+MAINTENANCE_WEEKS = 4
+RECOVER_WEEKS = {
+    Race.Weight.LIGHT: 0,
+    Race.Weight.MEDIUM: 1,
+    Race.Weight.BIG: 3,
+    Race.Weight.HUGE: 5,
+}
 MAX_RAMP, RESUME_LIMIT, TAPER_LIMIT = 1.10, 0.9, 0.7
 REPEAT_WEEKS = 3
 GROWTH, MAX_GROWTH, LIGHT_FACTOR = 1.06, 1.6, 0.7
@@ -92,7 +101,9 @@ LONG_SHARE = 0.58
 BIKE_LONG_SHARE = {1: 1.0, 2: 0.65, 3: 0.5}
 SHOCK_SHARE = 0.7
 FIRST_WEEK_FLOOR = 150
-FULL_WEEK_MINUTES = 270
+RUN_SHARE = 0.6
+# Temps qu'il faut au moins à 2 vélos et 2 natations.
+OTHER_FLOORS = {Sport.BIKE: 90, Sport.SWIM: 60}
 FOCUS = {
     Phase.BASE: "Endurance et technique : monter le volume doucement",
     Phase.DEVELOP: "Développer la capacité aérobie : VMA et seuil",
@@ -111,25 +122,41 @@ class BuilderError(Exception):
 
 @dataclass
 class Brief:
-    """Les réponses. `sides` : les autres dossards, y compris ceux d'avant le plan, dont la
-    récupération peut déborder sur ses premières semaines."""
+    """
+    Les réponses. `main` : la course principale ; `later` : les suivantes, dans un plan continu.
+    `sides` : les autres dossards, y compris ceux d'avant le plan, dont la récupération peut
+    déborder sur ses premières semaines. `horizon` : nombre de semaines d'un plan continu ; vide,
+    le plan s'arrête après sa course principale (ou au bout de `weeks`).
+    """
 
     start: date
     days: list[Day]
     rest_day: int
     minutes: dict[str, int]
     weeks: int = 8
+    horizon: int | None = None
     main: Event | None = None
+    later: list[Event] = field(default_factory=list)
     sides: list[Event] = field(default_factory=list)
     ref_10k: float | None = None
-    goal: float | None = None
-    race_km: float | None = None
     emphasis: str = ""
     strength: int = 0
+    runs: int = 5
     trail: bool = False
     swim_400: float | None = None
     ftp: int | None = None
     library: list[Entry] = field(default_factory=lambda: list(catalog.ENTRIES))
+
+    @property
+    def mains(self) -> list[Event]:
+        first = [self.main] if self.main else []
+        return sorted([*first, *self.later], key=lambda e: e.date)
+
+    @property
+    def events(self) -> list[Event]:
+        taken = {e.date for e in self.mains}
+        sides = [e for e in self.sides if e.date not in taken]
+        return sorted([*self.mains, *sides], key=lambda e: e.date)
 
     @property
     def race_kind(self) -> str:
@@ -139,11 +166,13 @@ class Brief:
     def race_date(self) -> date | None:
         return self.main.date if self.main else None
 
+    def refs_for(self, goal: Event | None) -> References:
+        kind, time_goal, km = (goal.kind, goal.goal, goal.km) if goal else ("", None, None)
+        return References(self.ref_10k, self.swim_400, self.ftp, kind, time_goal, km)
+
     @property
     def refs(self) -> References:
-        return References(
-            self.ref_10k, self.swim_400, self.ftp, self.race_kind, self.goal, self.race_km
-        )
+        return self.refs_for(self.main)
 
 
 @dataclass
@@ -196,10 +225,14 @@ class DraftWeek:
     sessions: list[DraftSession] = field(default_factory=list)
     suspended: bool = False
     shock: Event | None = None
+    goal: Event | None = None
+    taper: float = 1.0
+    # Ce que le constructeur lègue à la semaine suivante, pour reprendre le plan plus tard.
+    state: dict = field(default_factory=dict)
 
     @property
     def exempt(self) -> bool:
-        """Le 2/2/3 ne s'applique pas cette semaine."""
+        """L'objectif de séances par sport ne s'applique pas cette semaine."""
         return self.phase in (Phase.RACE, Phase.RECOVER) or self.suspended
 
     @property
@@ -209,6 +242,11 @@ class DraftWeek:
     @property
     def minutes(self) -> int:
         return sum(s.duration for s in self.training)
+
+    @property
+    def load(self) -> int:
+        """La charge : natation, vélo et course à pied. Le renfo n'y compte pas."""
+        return sum(s.duration for s in self.training if s.role != Role.STRENGTH)
 
     def day(self, offset: int) -> date:
         return self.monday + timedelta(days=offset)
@@ -230,10 +268,52 @@ class History:
         return key in self.last and week - self.last[key] < REPEAT_WEEKS
 
 
+@dataclass
+class PastWeek:
+    """
+    Une semaine déjà posée, telle que le plan la connaît. `minutes` : la charge (sans le renfo)
+    faite si elle est jugée (`judged`), sinon prévue.
+    """
+
+    number: int
+    monday: date
+    phase: str
+    light: bool
+    sessions: list[DraftSession]
+    minutes: int
+    planned: int
+    judged: bool = False
+    state: dict = field(default_factory=dict)
+
+
+@dataclass
+class _State:
+    """L'état du constructeur entre deux semaines."""
+
+    level: float = 1.0
+    catch: float = 1.0
+    started: bool = False
+    most: int | None = None
+    long: float = 0.0
+    shock_long: float = 0.0
+    shock: bool = False
+
+
 def build(brief: Brief) -> list[DraftWeek]:
     """Le plan complet. Lève `BuilderError` si les réponses ne permettent aucun plan."""
-    _validate(brief)
+    check_answers(brief)
     return _Planner(brief).run()
+
+
+def extend(brief: Brief, past: list[PastWeek], first: date, today: date) -> list[DraftWeek]:
+    """
+    La suite d'un plan continu, du lundi `first` jusqu'à son horizon. Construire en une fois ou en
+    plusieurs donne le même plan, tant que tout est fait comme prévu.
+    """
+    check_answers(brief)
+    planner = _Planner(brief)
+    planner.restore([w for w in past if w.monday < first], first, today)
+    return planner.run(first)
 
 
 class _Planner:
@@ -244,40 +324,97 @@ class _Planner:
 
     def __init__(self, brief: Brief):
         self.brief = brief
-        self.refs = brief.refs
-        main = [brief.main] if brief.main else []
-        sides = [e for e in brief.sides if e.date != brief.race_date]
-        self.season = Season([*main, *sides])
+        self.season = Season(brief.events)
         self.shocks = self.season.shocks()
         self.history = History()
-        self.level, self.catch, self.peak = 1.0, 1.0, 0
-        self.started = False
-        self.most: int | None = None
-        self.long = max(MIN_MINUTES[Role.RUN_LONG], brief.minutes.get(Sport.RUN, 0) * 0.42)
+        self.state = _State(long=self._first_long())
+        self.loads: list[tuple[date, int]] = []
         self.hard_sunday = False
+        self.after_light = False
         self.cache: dict[tuple, list[Placed]] = {}
+        # Séances choisies cette semaine : l'historique ne les connaît qu'à la fin de la semaine.
+        self.week_keys: set[str] = set()
         self.past: list[DraftSession] = []
-        self.shock_long = 0.0
         self.taper_factor = 1.0
+        self.goal: Event | None = None
+        self.refs = brief.refs
 
-    def run(self) -> list[DraftWeek]:
-        weeks = _skeleton(self.brief)
-        taper_total = sum(w.phase == Phase.TAPER for w in weeks)
-        self.taper = list(TAPER_FACTORS[min(taper_total + 1, 3)])
-        after_shock = after_light = False
+    def _first_long(self) -> float:
+        return max(MIN_MINUTES[Role.RUN_LONG], self.brief.minutes.get(Sport.RUN, 0) * 0.42)
+
+    @property
+    def kind(self) -> str:
+        return self.goal.kind if self.goal else ""
+
+    def peak(self, week: DraftWeek) -> int:
+        """La plus grosse semaine ordinaire des douze dernières."""
+        since = week.monday - timedelta(weeks=MEMORY_WEEKS)
+        return max((m for monday, m in self.loads if monday >= since), default=0)
+
+    def restore(self, past: list[PastWeek], first: date, today: date) -> None:
+        """
+        Reprend après les semaines déjà posées. Si elles viennent d'être vécues, la charge repart de
+        ce qui a été fait : moins que prévu, elle redescend ; jamais plus haut que prévu.
+        """
+        for week in sorted(past, key=lambda w: w.monday):
+            special = week.phase in (Phase.RACE, Phase.RECOVER)
+            raced = any(s.role == Role.RACE for s in week.sessions)
+            if not special and not raced and not self.season.disturbed(week.monday):
+                self.loads.append((week.monday, week.minutes))
+            for s in week.sessions:
+                self.history.note(s.template_key, week.number)
+            self.past += [s for s in week.sessions if s.role not in (Role.RECOVERY, Role.RACE)]
+            self.hard_sunday = any(s.hard and s.date.weekday() == SUN for s in week.sessions)
+            self.after_light = week.light
+        last = max(past, key=lambda w: w.monday, default=None)
+        if last is None:
+            return
+        self.state = _State(**last.state) if last.state else self._guess(past)
+        if first <= monday_of(today) + timedelta(weeks=1):
+            self._follow_what_was_done(past, today)
+
+    def _guess(self, past: list[PastWeek]) -> _State:
+        """L'état d'un plan construit avant que les semaines ne le gardent."""
+        recent = sorted(past, key=lambda w: w.monday)[-4:]
+        base = sum(self.brief.minutes.values())
+        planned = max(sum(s.duration for s in w.sessions if s.role not in NOT_LOAD) for w in recent)
+        long = [s.duration for w in recent for s in w.sessions if s.role == Role.RUN_LONG]
+        return _State(
+            level=min(MAX_GROWTH, max(0.6, planned / base)) if base else 1.0,
+            started=True,
+            most=max(len([s for s in w.sessions if s.role not in NOT_TRAINING]) for w in recent),
+            long=max([self._first_long(), *long]),
+        )
+
+    def _follow_what_was_done(self, past: list[PastWeek], today: date) -> None:
+        since = monday_of(today) - timedelta(weeks=3)
+        judged = [w for w in past if w.judged and since <= w.monday < monday_of(today)]
+        planned = sum(w.planned for w in judged)
+        if not planned:
+            return
+        ratio = sum(w.minutes for w in judged) / planned
+        if ratio < 0.85:
+            self.state.level *= max(0.6, ratio)
+            long = [s.duration for w in judged for s in w.sessions if s.role == Role.RUN_LONG]
+            self.state.long = max([self._first_long() * 0.8, *(d * min(1, ratio) for d in long)])
+
+    def run(self, first: date | None = None) -> list[DraftWeek]:
+        weeks = [w for w in skeleton(self.brief) if first is None or w.monday >= first]
         for week in weeks:
+            self.goal, self.refs = week.goal, self.brief.refs_for(week.goal)
+            self.taper_factor = week.taper
+            self.week_keys = set()
             week.suspended = self.season.suspended(week.monday)
-            self._set_light(week, after_shock, after_light)
+            self._set_light(week, self.state.shock, self.after_light)
             self._set_focus(week)
             factor = self._factor(week)
             if week.phase == Phase.RACE:
                 week.sessions = self._race_week(week)
-            elif week.phase != Phase.RECOVER:
+            elif week.phase != Phase.RECOVER or self.brief.horizon:
                 week.sessions = self._shock_week(week) or self._ordinary_week(week, factor)
                 self._limit(week)
             week.sessions += self._races(week)
             self._finish(week)
-            after_shock, after_light = week.shock is not None, week.light
         return weeks
 
     # --- Charge ---
@@ -312,18 +449,17 @@ class _Planner:
     def _factor(self, week: DraftWeek) -> float:
         """Charge de la semaine, rapportée au volume de départ."""
         if week.phase == Phase.TAPER:
-            self.taper_factor = self.taper.pop(0) if self.taper else 0.6
-            return self.level * self.taper_factor
+            return self.state.level * self.taper_factor
         if week.phase not in BUILDING:
-            return self.level * 0.3
+            return self.state.level
         if self.season.resuming(week.monday):
-            self.catch = RESUME_FACTOR
-        elif self.catch < 1 and not week.suspended and not week.light:
-            self.catch = min(1.0, self.catch * RESUME_GROWTH)
-        elif self.started and not week.light and not self.season.disturbed(week.monday):
-            self.level = min(self.level * GROWTH, MAX_GROWTH)
-        self.started = True
-        return self.level * self.catch * (LIGHT_FACTOR if week.light else 1)
+            self.state.catch = RESUME_FACTOR
+        elif self.state.catch < 1 and not week.suspended and not week.light:
+            self.state.catch = min(1.0, self.state.catch * RESUME_GROWTH)
+        elif self.state.started and not week.light and not self.season.disturbed(week.monday):
+            self.state.level = min(self.state.level * GROWTH, MAX_GROWTH)
+        self.state.started = True
+        return self.state.level * self.state.catch * (LIGHT_FACTOR if week.light else 1)
 
     def _minutes(self, factor: float) -> dict[str, float]:
         return {
@@ -331,6 +467,31 @@ class _Planner:
             * factor
             * (1.1 if self.brief.emphasis == sport else 1)
             for sport in (Sport.RUN, Sport.BIKE, Sport.SWIM)
+        }
+
+    def _runs(self, week: DraftWeek) -> int:
+        """Courses à pied voulues : le nombre choisi les semaines de base, moins quand on allège."""
+        if week.phase == Phase.TAPER:
+            return max(3, self.brief.runs - (1 if self.taper_factor >= 0.7 else 2))
+        return max(3, self.brief.runs - 1) if week.light else self.brief.runs
+
+    def _balance(self, minutes: dict[str, float], runs: int) -> dict[str, float]:
+        """
+        La course à pied est le sport le plus simple à caser : elle prend au moins 60 % du
+        temps (hors triathlon) et de quoi remplir ses séances, sur ce que le vélo et la natation
+        ont au-delà de leur minimum. Le total de la semaine ne change pas.
+        """
+        least = 85 + MIN_MINUTES[Role.RUN_EASY] * max(0, runs - 2)
+        share = 0 if self.kind in TRIATHLONS else RUN_SHARE
+        wanted = max(least, sum(minutes.values()) * share) - minutes[Sport.RUN]
+        spare = {s: max(0.0, minutes[s] - low) for s, low in OTHER_FLOORS.items()}
+        taken = min(max(0.0, wanted), sum(spare.values()))
+        if not taken:
+            return minutes
+        part = taken / sum(spare.values())
+        return {
+            Sport.RUN: minutes[Sport.RUN] + taken,
+            **{s: minutes[s] - spare[s] * part for s in OTHER_FLOORS},
         }
 
     # --- Semaine ordinaire ---
@@ -372,28 +533,35 @@ class _Planner:
         return event if event.heavy or gap % 2 == 0 else None
 
     def _ordinary_week(self, week: DraftWeek, factor: float) -> list[DraftSession]:
-        frame, minutes = self._frame(week), self._minutes(factor)
+        runs = self._runs(week)
+        frame, minutes = self._frame(week), self._balance(self._minutes(factor), runs)
         share = self._share(week, frame)
         volume = sum(minutes.values()) * share
         if volume < 60 and share < 0.5:
             return self._fill(week, frame, arrange([], 0, frame), minutes, None)
         count = session_count(volume)
-        if self.most is not None:
-            count = min(count, self.most + 2)
-        self.most = max(self.most or 0, count)
+        if self.state.most is not None:
+            count = min(count, self.state.most + 2)
+        self.state.most = max(self.state.most or 0, count)
         frame.double_run = volume >= DOUBLE_RUN_MINUTES
         easy_only = len(frame.calm | frame.closed) >= 5 or len(frame.closed) >= 3
-        # Une semaine allégée ou d'affûtage raccourcit les séances sans renoncer au 2/2/3.
-        ordinary = sum(self._minutes(self.level * self.catch).values())
-        if ordinary >= FULL_WEEK_MINUTES and not (easy_only or week.suspended):
-            count = max(count, 7)
+        # Une semaine allégée ou d'affûtage raccourcit les séances sans renoncer à l'équilibre.
+        ordinary = sum(self._minutes(self.state.level * self.state.catch).values())
+        full = sum(OTHER_FLOORS.values()) + 85 + MIN_MINUTES[Role.RUN_EASY] * (runs - 2)
+        if not (easy_only or week.suspended) and ordinary >= full:
+            count = max(count, 4 + runs)
         target = self._target(week)
-        kind = self.brief.race_kind or (target.kind if target else "")
+        kind = self.kind or (target.kind if target else "")
         emphasis = "" if week.suspended or easy_only else self.brief.emphasis
         scaled = {sport: value * share for sport, value in minutes.items()}
         long_run = 0 if easy_only else self._long_run(week, minutes[Sport.RUN], target)
         easy = self._easy_minutes(scaled, long_run * share, easy_only)
-        items = week_items(count, scaled, easy, kind, easy_only, emphasis, frame.double_run)
+        eased = week.light or week.phase == Phase.TAPER
+        if eased and emphasis == Sport.RUN:
+            emphasis = ""
+        items = week_items(
+            count, scaled, easy, kind, easy_only, emphasis, frame.double_run, runs, eased
+        )
         items = self._without_races(items, week)
         frame.needs = (
             (Role.RUN_LONG, _half_hour(long_run)),
@@ -440,7 +608,7 @@ class _Planner:
     def _wants_bike_quality(self, week: DraftWeek, target: Event | None) -> bool:
         if week.phase not in (Phase.DEVELOP, Phase.SPECIFIC) or week.suspended:
             return False
-        tri = self.brief.race_kind in TRIATHLONS or (target and target.heavy and target.tri)
+        tri = self.kind in TRIATHLONS or (target and target.heavy and target.tri)
         return bool(tri) or self.brief.emphasis == Sport.BIKE
 
     # --- Durées ---
@@ -450,7 +618,7 @@ class _Planner:
         Durée visée de la sortie longue. Pour un marathon et plus, elle gagne dix minutes par
         semaine de charge jusqu'à son plafond, sans dépasser 58 % de la course à pied.
         """
-        kinds = [self.brief.race_kind]
+        kinds = [self.kind]
         if target and target.heavy and not target.tri:
             kinds.append(target.kind)
         cap = max(LONG_RUN_CAP.get(k, 120) for k in kinds)
@@ -458,13 +626,13 @@ class _Planner:
         if not any(k in LONG_KINDS for k in kinds):
             return min(plain, cap)
         if week.phase == Phase.TAPER:
-            return min(self.long * self.taper_factor**2, run * LONG_SHARE)
+            return min(self.state.long * self.taper_factor**2, run * LONG_SHARE)
         loading = not week.light
         if loading and not self.season.disturbed(week.monday):
-            reached = min(max(self.long + LONG_STEP, plain), cap, run * LONG_SHARE)
-            self.long = max(self.long, reached)
-            return min(self.long, cap, run * LONG_SHARE)
-        return min(max(plain, self.long * 0.7), cap, run * LONG_SHARE)
+            reached = min(max(self.state.long + LONG_STEP, plain), cap, run * LONG_SHARE)
+            self.state.long = max(self.state.long, reached)
+            return min(self.state.long, cap, run * LONG_SHARE)
+        return min(max(plain, self.state.long * 0.7), cap, run * LONG_SHARE)
 
     def _targets(
         self, week: DraftWeek, placed: list[Placed], minutes: dict, long_run: float
@@ -539,7 +707,7 @@ class _Planner:
         session.apply(entry, floor5(min(minutes, cap)), self.refs)
         session.hard = placed.item.hard or entry.is_hard
         themes.add((role, blocks_lib.focus(entry.blocks, role)))
-        self.history.note(entry.key, week.number)
+        self.week_keys.add(entry.key)
         return session
 
     def _fixed_session(self, week: DraftWeek, placed: Placed, minutes: int) -> DraftSession:
@@ -569,7 +737,7 @@ class _Planner:
         n'a pas faite récemment, propre au dossard préparé, sur un autre thème que le reste de la
         semaine, assez longue, et la moins utilisée (un favori compte à moitié).
         """
-        refs, kind = self.refs, self.brief.race_kind
+        refs, kind = self.refs, self.kind
         limit = min(cap, max(minutes * 1.25, MIN_MINUTES[role] + 10))
         if role in (Role.RUN_QUALITY, Role.BIKE_QUALITY):
             limit = min(cap, max(minutes * 1.25, 55))
@@ -607,7 +775,7 @@ class _Planner:
         def order(option):
             entry, high, rank = option
             return (
-                self.history.recent(entry.key, week.number),
+                entry.key in self.week_keys or self.history.recent(entry.key, week.number),
                 oriented and target.kind not in entry.races,
                 trail and RaceKind.TRAIL not in entry.races,
                 (role, blocks_lib.focus(entry.blocks, role)) in themes,
@@ -628,7 +796,7 @@ class _Planner:
         """
         event = self.shocks.get(week.monday)
         days = self.brief.days
-        if event is None or week.phase not in BUILDING or not self.peak or week.light:
+        if event is None or week.phase not in BUILDING or not self.peak(week) or week.light:
             return None
         frame = self._frame(week)
         pair = {SAT, SUN}
@@ -636,7 +804,7 @@ class _Planner:
             return None
         if any(days[d].fixed or days[d].limit == 0 for d in pair):
             return None
-        limit = self.peak * MAX_RAMP
+        limit = self.peak(week) * MAX_RAMP
         total = min(event.weekend or 0, days[SAT].minutes + days[SUN].minutes, limit * SHOCK_SHARE)
         # Ni plus de 1,5 fois la plus longue sortie faite, ni plus de 1,25 fois le choc d'avant.
         role = Role.BIKE_LONG if event.tri else Role.RUN_LONG
@@ -645,7 +813,7 @@ class _Planner:
             for s in self.past
             if s.role == role and not s.template_key.startswith("choc-")
         ]
-        reach = max(max(plain, default=0) * 1.5, self.shock_long * 1.25)
+        reach = max(max(plain, default=0) * 1.5, self.state.shock_long * 1.25)
         first = floor5(min(total * 0.55, days[SAT].minutes, reach))
         total = min(total, first / 0.55)
         second = floor5(min(total - first, days[SUN].minutes))
@@ -659,7 +827,7 @@ class _Planner:
             session.apply(entry, minutes, self.refs)
             session.hard = rank == 1
             sessions.append(session)
-        week.shock, week.light, self.shock_long = event, False, first
+        week.shock, week.light, self.state.shock_long = event, False, first
         week.focus = f"Week-end choc pour {event.label} : deux jours longs, le reste souple"[:200]
         frame.closed = frame.closed | pair
         frame.calm = frozenset(range(7))
@@ -679,11 +847,11 @@ class _Planner:
         Semaine de la course principale : trois rappels courts et rien d'autre. Ni natation ni
         renfo imposés avant une course à pied (bilan du 10 km d'octobre 2024).
         """
-        assert self.brief.race_date is not None
-        triathlon = self.brief.race_kind in TRIATHLONS
+        assert self.goal is not None
+        triathlon = self.kind in TRIATHLONS
         sessions = []
         for before, entry in catalog.RACE_WEEK_TRI if triathlon else catalog.RACE_WEEK_RUN:
-            day = self.brief.race_date - timedelta(days=before)
+            day = self.goal.date - timedelta(days=before)
             blocked = self.season.rest(day) or self.season.races_on(day)
             if day < week.monday or blocked:
                 continue
@@ -727,21 +895,27 @@ class _Planner:
         Écrête la charge : jamais plus de 10 % au-dessus de la plus grosse semaine déjà faite, 90 %
         de celle-ci à la reprise, 70 % sur les sept jours qui précèdent un gros dossard.
         """
-        if not self.peak:
-            current = sum(self.brief.minutes.values()) * MAX_RAMP + 30 * self.brief.strength
-            self._reduce(week, lambda s: True, max(current, FIRST_WEEK_FLOOR))
+        peak = self.peak(week)
+        ever = max((m for _, m in self.loads), default=0)
+        most = RESUME_LIMIT if self.season.resuming(week.monday) else MAX_RAMP
+        if peak:
+            limit = peak * most
         else:
-            most = RESUME_LIMIT if self.season.resuming(week.monday) else MAX_RAMP
-            self._reduce(week, lambda s: True, self.peak * most)
-            for event in self.season.sides:
-                if event.heavy:
+            # Première semaine, ou retour de longue coupure : le volume actuel sert de référence, et
+            # ce qui a été fait avant reste un plafond.
+            limit = max(sum(self.brief.minutes.values()) * MAX_RAMP, FIRST_WEEK_FLOOR)
+            limit = min(limit, ever * most) if ever else limit
+        self._reduce(week, lambda s: s.role != Role.STRENGTH, limit)
+        for event in self.season.sides:
+            if event.heavy and (peak or ever):
 
-                    def close(session, race=event):
-                        return 0 < (race.date - session.date).days <= 7
+                def close(session, race=event):
+                    near = 0 < (race.date - session.date).days <= 7
+                    return near and session.role != Role.STRENGTH
 
-                    done = sum(s.duration for s in self.past if close(s))
-                    self._reduce(week, close, self.peak * TAPER_LIMIT - done)
-        if week.minutes < DOUBLE_RUN_MINUTES:
+                done = sum(s.duration for s in self.past if close(s))
+                self._reduce(week, close, (peak or ever) * TAPER_LIMIT - done)
+        if week.load < DOUBLE_RUN_MINUTES:
             _drop_double_runs(week)
 
     def _reduce(self, week: DraftWeek, counted, limit: float) -> None:
@@ -754,34 +928,39 @@ class _Planner:
                 continue
             if not chosen:
                 return
-            # Renfo, puis séances en plus, puis les plus courtes ; un créneau fixe en dernier.
-            droppable = sorted(
-                chosen,
-                key=lambda s: (s.fixed, s.role != Role.STRENGTH, s.hard, not s.extra, s.duration),
-            )
+            # Les séances en plus, puis les plus courtes ; un créneau fixe en dernier.
+            droppable = sorted(chosen, key=lambda s: (s.fixed, s.hard, not s.extra, s.duration))
             week.sessions.remove(droppable[0])
 
     def _finish(self, week: DraftWeek) -> None:
         raced = any(s.role == Role.RACE for s in week.sessions)
         ordinary = week.phase not in (Phase.RACE, Phase.RECOVER)
         if ordinary and not raced and not self.season.disturbed(week.monday):
-            self.peak = max(self.peak, week.minutes)
+            self.loads.append((week.monday, week.load))
         self.past += week.training
+        for session in week.sessions:
+            self.history.note(session.template_key, week.number)
         taken = {s.date for s in week.sessions}
         for offset in range(7):
             if week.day(offset) not in taken:
                 week.sessions.append(recovery_session(week.day(offset)))
         week.sessions.sort(key=lambda s: (s.date, s.time or time(23, 59)))
         self.hard_sunday = any(s.hard and s.date.weekday() == SUN for s in week.sessions)
+        self.after_light = week.light
+        self.state.shock = week.shock is not None
+        week.state = asdict(self.state)
 
 
 # --- Réponses -------------------------------------------------------------------------
 
 
-def _validate(brief: Brief) -> None:
+def check_answers(brief: Brief) -> None:
+    """Lève `BuilderError` si ces réponses ne permettent aucun plan."""
     if brief.start.weekday() != MON:
         raise BuilderError("Un plan commence un lundi.")
-    if brief.main:
+    if brief.horizon is not None:
+        pass
+    elif brief.main:
         count = (monday_of(brief.main.date) - brief.start).days // 7 + 1
         if count < MIN_WEEKS:
             raise BuilderError(
@@ -832,28 +1011,54 @@ def _validate(brief: Brief) -> None:
             )
 
 
-def _skeleton(brief: Brief) -> list[DraftWeek]:
-    """Les semaines et leur phase, en remontant depuis la course principale."""
-    if brief.main:
-        total = (monday_of(brief.main.date) - brief.start).days // 7 + 1
-        taper = min(TAPER_WEEKS[brief.main.kind] - 1, max(0, total - 3))
-        build_weeks = total - 1 - taper
-        specific = min(8, round(build_weeks * 0.4))
-        develop = min(8, round((build_weeks - specific) * 0.55))
-        phases = [Phase.BASE] * (build_weeks - specific - develop)
-        phases += [Phase.DEVELOP] * develop + [Phase.SPECIFIC] * specific
-        phases += [Phase.TAPER] * taper + [Phase.RACE, Phase.RECOVER]
-    else:
-        half = (brief.weeks + 1) // 2
-        phases = [Phase.BASE] * half + [Phase.DEVELOP] * (brief.weeks - half)
-    weeks = []
-    for index, phase in enumerate(phases):
-        following = phases[index + 1] if index + 1 < len(phases) else None
-        # Pas d'allégée juste avant l'affûtage ou la course : la charge y baisse déjà.
-        light = phase in BUILDING and index % 4 == 3 and following not in (Phase.TAPER, Phase.RACE)
-        monday = brief.start + timedelta(weeks=index)
-        weeks.append(DraftWeek(index + 1, monday, phase, light, FOCUS[phase]))
-    return weeks
+def skeleton(brief: Brief) -> list[DraftWeek]:
+    """
+    Les semaines et leur phase. Chaque course principale ouvre un bloc, découpé en remontant depuis
+    elle ; un plan continu enchaîne les blocs, puis des cycles d'entretien sans objectif.
+    """
+    weeks: list[DraftWeek] = []
+
+    def add(phases: list[str], goal: Event | None) -> None:
+        tapers = sum(p == Phase.TAPER for p in phases)
+        steps = list(TAPER_FACTORS[min(tapers + 1, 3)])
+        for index, phase in enumerate(phases):
+            following = phases[index + 1] if index + 1 < len(phases) else None
+            # Pas d'allégée juste avant l'affûtage ou la course : la charge y baisse déjà.
+            light = phase in BUILDING and index % 4 == 3
+            light = light and following not in (Phase.TAPER, Phase.RACE)
+            monday = brief.start + timedelta(weeks=len(weeks))
+            week = DraftWeek(len(weeks) + 1, monday, phase, light, FOCUS[phase], goal=goal)
+            if phase == Phase.TAPER:
+                week.taper = steps.pop(0) if steps else 0.6
+            weeks.append(week)
+
+    if brief.horizon is None:
+        if brief.main:
+            add([*_block(brief.main, brief.start), Phase.RECOVER], brief.main)
+        else:
+            half = (brief.weeks + 1) // 2
+            add([Phase.BASE] * half + [Phase.DEVELOP] * (brief.weeks - half), None)
+        return weeks
+
+    for goal in brief.mains:
+        cursor = brief.start + timedelta(weeks=len(weeks))
+        if monday_of(goal.date) >= cursor and len(weeks) < brief.horizon:
+            add(_block(goal, cursor) + [Phase.RECOVER] * RECOVER_WEEKS[goal.weight], goal)
+    while len(weeks) < brief.horizon:
+        add([Phase.BASE] * MAINTENANCE_WEEKS + [Phase.DEVELOP] * MAINTENANCE_WEEKS, None)
+    return weeks[: brief.horizon]
+
+
+def _block(goal: Event, start: date) -> list[str]:
+    """Les phases, du lundi `start` à la semaine de la course comprise."""
+    total = (monday_of(goal.date) - start).days // 7 + 1
+    taper = min(TAPER_WEEKS[goal.kind] - 1, max(0, total - 3))
+    build_weeks = total - 1 - taper
+    specific = min(8, round(build_weeks * 0.4))
+    develop = min(8, round((build_weeks - specific) * 0.55))
+    phases = [Phase.BASE] * (build_weeks - specific - develop)
+    phases += [Phase.DEVELOP] * develop + [Phase.SPECIFIC] * specific
+    return [*phases, *[Phase.TAPER] * taper, Phase.RACE]
 
 
 # --- Aides ----------------------------------------------------------------------------
@@ -919,6 +1124,8 @@ def recovery_session(day: date) -> DraftSession:
     )
 
 
+NOT_TRAINING = (Role.RECOVERY, Role.RACE)
+NOT_LOAD = (*NOT_TRAINING, Role.STRENGTH)
 SOFT_ROLES = {Role.RUN_EASY, Role.BIKE_EASY, Role.SWIM}
 LONG_ROLES = {Role.RUN_LONG, Role.BIKE_LONG}
 
@@ -951,4 +1158,4 @@ def _drop_double_runs(week: DraftWeek) -> None:
         seen.add(session.date)
 
 
-__all__ = ["Brief", "BuilderError", "Day", "Event", "FixedSlot", "build", "recovery_session"]
+__all__ = ["Brief", "BuilderError", "Day", "Event", "FixedSlot", "build", "extend"]

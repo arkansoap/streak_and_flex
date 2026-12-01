@@ -13,7 +13,8 @@ Règles de l'entraînement : créer un plan, valider une séance, la déplacer, 
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from dataclasses import replace
+from datetime import date, time, timedelta
 
 from django.db import transaction
 from django.utils import timezone
@@ -45,7 +46,12 @@ LEVELS = {
     Result.MINIMUM: Level.MINIMUM,
 }
 LATE_DAYS = 7
-AFTER_PLAN_WEEKS = 12
+DETAILED_WEEKS = 8
+SEASON_WEEKS = 52
+PREVIEW_WEEKS = 16
+SETTINGS = ("ref_10k", "days", "rest_day", "minutes", "emphasis", "strength", "runs", "trail")
+# Part d'une séance prévue qui compte comme faite, selon sa validation.
+DONE_SHARE = {Result.DONE: 1.0, Result.ADAPTED: 0.7, Result.MINIMUM: 0.35}
 
 
 class TrainingError(Exception):
@@ -65,31 +71,33 @@ def next_monday() -> date:
     return day + timedelta(days=-day.weekday() % 7)
 
 
+def busy_days() -> list[list[str]]:
+    """Par jour de la semaine, les streaks hebdomadaires déjà planifiés."""
+    busy: list[list[str]] = [[] for _ in range(7)]
+    for streak in Streak.objects.filter(archived_at__isnull=True, period=Period.WEEK):
+        for weekday in streak.schedule_weekdays:
+            busy[weekday].append(streak.name)
+    return busy
+
+
 def default_brief() -> dict:
     """
     Réponses proposées par l'assistant : la semaine type, resserrée les jours où un streak
     hebdomadaire est déjà planifié (Lindy Hop le mardi et le jeudi, par exemple).
     """
-    busy: dict[int, list[str]] = {index: [] for index in range(7)}
-    weekly = Streak.objects.filter(archived_at__isnull=True, period=Period.WEEK)
-    for streak in weekly:
-        for weekday in streak.schedule_weekdays:
-            busy[weekday].append(streak.name)
+    busy = busy_days()
     usual = [30, 75, 150, 75, 75, 240, 180]
     days = [
         {"minutes": minutes, "limit": None, "fixed": [], "busy": busy[index]}
         for index, minutes in enumerate(usual)
     ]
     start = next_monday()
-    coming = Race.objects.filter(status=Race.Status.MAIN, date__gte=start).first()
     daily = list(Streak.objects.filter(archived_at__isnull=True, period=Period.DAY))
     linked = next((s for s in daily if "séance" in s.full_label.lower()), None)
     return {
         "title": "",
         "goal": "",
         "start": start,
-        "weeks": 8,
-        "race_id": coming.id if coming else None,
         "with_maybe": False,
         "ref_10k": bank.benchmarks_out()["run_10k"],
         "days": days,
@@ -97,93 +105,101 @@ def default_brief() -> dict:
         "minutes": {"run": 150, "bike": 120, "swim": 60},
         "emphasis": "",
         "strength": 0,
+        "runs": 5,
         "trail": False,
         "streak_id": linked.id if linked else None,
         "contract_id": None,
     }
 
 
-def event_of(race: Race, main: bool = False) -> season.Event:
+def event_of(race: Race) -> season.Event:
+    road = race.discipline == Race.Discipline.ROAD
     return season.Event(
         date=race.date,
         kind=races.kind_of(race),
         name=races.label(race),
         weight=races.weight_of(race),
         weekend=race.weekend_minutes,
-        main=main,
+        main=race.status == Race.Status.MAIN,
+        goal=float(race.goal_seconds) if road and race.goal_seconds else None,
+        km=race.distance_km if road else None,
     )
 
 
-def plan_races(data: dict) -> tuple[Race | None, list[Race]]:
+def plan_events(start: date, with_maybe: bool = False) -> list[season.Event]:
     """
-    Les dossards du plan : le principal choisi, et tous les autres jusqu'à sa dernière semaine. Ceux
-    d'avant le début comptent tant que leur récupération peut déborder sur le plan.
+    Les dossards d'un plan qui commence à `start`. Ceux d'avant comptent tant que leur récupération
+    peut déborder sur lui, mais ne sont plus un objectif. Un jour porte une seule course : à date
+    égale, un dossard ferme passe avant un envisagé.
     """
-    main = None
-    if data["race_id"]:
-        main = Race.objects.filter(pk=data["race_id"]).first()
-        if main is None:
-            raise TrainingError("Dossard introuvable.")
-        if main.date < data["start"]:
-            raise TrainingError("La course principale a lieu avant le début du plan.")
-        end = builder.monday_of(main.date) + timedelta(days=13)
-    else:
-        end = data["start"] + timedelta(weeks=data["weeks"], days=-1)
-    since = data["start"] - timedelta(days=season.LONGEST_AFTER)
-    others = Race.objects.filter(date__range=(since, end))
-    if not data["with_maybe"]:
-        others = others.exclude(status=Race.Status.MAYBE)
-    if main:
-        others = others.exclude(date=main.date)
-    # Un jour porte une course : à date égale, un dossard ferme passe avant un envisagé.
-    by_date: dict[date, Race] = {}
-    for race in sorted(others, key=lambda r: (r.status == Race.Status.MAYBE, r.id)):
-        by_date.setdefault(race.date, race)
-    return main, sorted(by_date.values(), key=lambda r: r.date)
+    found = Race.objects.filter(date__gte=start - timedelta(days=season.LONGEST_AFTER))
+    if not with_maybe:
+        found = found.exclude(status=Race.Status.MAYBE)
+    by_date: dict[date, season.Event] = {}
+    for race in sorted(found, key=lambda r: (r.status == Race.Status.MAYBE, r.id)):
+        event = event_of(race)
+        if event.date < start:
+            event = replace(event, main=False)
+        by_date.setdefault(race.date, event)
+    return sorted(by_date.values(), key=lambda e: e.date)
 
 
-def to_brief(data: dict) -> builder.Brief:
-    """Réponses de l'API → réponses du constructeur, chronos lus, dossards ajoutés."""
-    if data["start"] < today():
-        raise TrainingError("Un plan commence aujourd'hui ou plus tard.")
+def make_brief(
+    settings: dict, start: date, horizon: int, with_maybe: bool = False
+) -> builder.Brief:
+    """Réglages et dossards → réponses du constructeur, chronos lus."""
     try:
-        ref = library.parse_time(data["ref_10k"], 10)
+        ref = library.parse_time(settings["ref_10k"], 10)
     except library.TimeError as exc:
         raise TrainingError(str(exc)) from exc
     marks = bank.benchmarks()
-    main, sides = plan_races(data)
-    road = main is not None and main.discipline == Race.Discipline.ROAD
+    events = plan_events(start, with_maybe)
+    mains = [e for e in events if e.main]
     return builder.Brief(
-        start=data["start"],
+        start=start,
         days=[
-            builder.Day(
-                d["minutes"], d["limit"], [builder.FixedSlot(**slot) for slot in d["fixed"]]
-            )
-            for d in data["days"]
+            builder.Day(d["minutes"], d["limit"], [_fixed_slot(slot) for slot in d["fixed"]])
+            for d in settings["days"]
         ],
-        rest_day=data["rest_day"],
-        minutes=data["minutes"],
-        weeks=data["weeks"],
-        main=event_of(main, main=True) if main else None,
-        sides=[event_of(r) for r in sides],
-        ref_10k=ref,
-        goal=float(main.goal_seconds) if road and main.goal_seconds else None,
-        race_km=main.distance_km if road else None,
-        emphasis=data["emphasis"],
-        strength=data["strength"],
-        trail=data["trail"],
+        rest_day=settings["rest_day"],
+        minutes=settings["minutes"],
+        horizon=horizon,
+        main=mains[0] if mains else None,
+        later=mains[1:],
+        sides=[e for e in events if not e.main],
+        ref_10k=ref or marks.run_10k,
+        emphasis=settings["emphasis"],
+        strength=settings["strength"],
+        runs=settings["runs"],
+        trail=settings["trail"],
         swim_400=marks.swim_400,
         ftp=marks.ftp,
         library=bank.entries(),
     )
 
 
+def _fixed_slot(slot: dict) -> builder.FixedSlot:
+    """Un créneau fixe, qu'il vienne de l'API (heure) ou de la base (texte)."""
+    at = slot["time"]
+    return builder.FixedSlot(
+        **slot | {"time": time.fromisoformat(at) if at and isinstance(at, str) else at}
+    )
+
+
 def draft(data: dict) -> tuple[builder.Brief, list[builder.DraftWeek]]:
-    brief = to_brief(data)
+    """
+    L'aperçu d'un plan continu : jusqu'à la récupération de la dernière course principale des douze
+    prochains mois, seize semaines au moins.
+    """
+    if data["start"] < today():
+        raise TrainingError("Un plan commence aujourd'hui ou plus tard.")
+    brief = make_brief(data, data["start"], SEASON_WEEKS, data["with_maybe"])
     try:
-        return brief, builder.build(brief)
+        weeks = builder.build(brief)
     except builder.BuilderError as exc:
         raise TrainingError(str(exc)) from exc
+    last = max((w.number for w in weeks if w.goal), default=0)
+    return brief, weeks[: max(PREVIEW_WEEKS, min(last, SEASON_WEEKS))]
 
 
 def draft_lines(weeks: list[builder.DraftWeek]) -> list[WeekLines]:
@@ -199,35 +215,21 @@ def draft_lines(weeks: list[builder.DraftWeek]) -> list[WeekLines]:
     ]
 
 
-def after_the_plan(data: dict, weeks: list[builder.DraftWeek]) -> list[str]:
-    """Les dossards trop proches de la fin du plan pour être ignorés en silence."""
-    if not weeks:
-        return []
-    end = weeks[-1].monday + timedelta(days=6)
-    coming = Race.objects.filter(date__gt=end, date__lte=end + timedelta(weeks=AFTER_PLAN_WEEKS))
-    if not data["with_maybe"]:
-        coming = coming.exclude(status=Race.Status.MAYBE)
-    return [
-        f"{event_of(race).label}, le {races.day_text(race.date)}, tombe après la fin du plan "
-        f"({races.day_text(end)}) : il n'en tient pas compte."
-        for race in coming
-    ]
-
-
 def advice(brief: builder.Brief, weeks: list[builder.DraftWeek]) -> list[str]:
     """Ce que les règles ne bloquent pas mais qu'il vaut mieux savoir avant de s'engager."""
     notes = []
     current = sum(brief.minutes.values())
-    first = weeks[0].minutes if weeks else 0
-    if current and first > current * 1.15 + 30 * brief.strength:
+    first = weeks[0].load if weeks else 0
+    main = brief.main
+    if current and first > current * 1.15:
         notes.append(
             f"La première semaine demande {duration_text(first)}, pour {duration_text(current)} "
             "aujourd'hui : une séance a une durée minimale. Prévois de l'alléger."
         )
-    if brief.goal and brief.ref_10k and brief.refs.race_distance:
-        distance = brief.refs.race_distance
+    distance = brief.refs.race_distance
+    if main and main.goal and brief.ref_10k and distance:
         expected = library.predict(brief.ref_10k, 10, distance)
-        if brief.goal < expected * 0.97:
+        if main.goal < expected * 0.97:
             notes.append(
                 f"Objectif ambitieux : ton chrono sur 10 km annonce plutôt "
                 f"{clock_text(expected)}. Les séances à allure course seront dures."
@@ -272,9 +274,9 @@ def _time_advice(brief: builder.Brief, weeks: list[builder.DraftWeek]) -> list[s
 def _race_advice(brief: builder.Brief, weeks: list[builder.DraftWeek]) -> list[str]:
     """Week-ends chocs demandés et vraiment posés, dossards mal placés."""
     notes = []
-    events = [*([brief.main] if brief.main else []), *brief.sides]
-    for event in events:
-        if not event.weekend or not event.heavy:
+    end = weeks[-1].monday + timedelta(days=6) if weeks else brief.start
+    for event in brief.events:
+        if event.date > end or not event.weekend or not event.heavy:
             continue
         wanted, done = season.SHOCKS[event.weight], sum(w.shock == event for w in weeks)
         if done < wanted and event.date >= brief.start:
@@ -285,11 +287,12 @@ def _race_advice(brief: builder.Brief, weeks: list[builder.DraftWeek]) -> list[s
                 "dossard autour."
             )
     for event in brief.sides:
-        if brief.main and event.heavy and 0 < (brief.main.date - event.date).days < 84:
-            notes.append(
-                f"{event.label} tombe moins de 12 semaines avant {brief.main.label} : sa "
-                "récupération passe avant, et en raccourcit la préparation."
-            )
+        for goal in brief.mains:
+            if event.heavy and event.date <= end and 0 < (goal.date - event.date).days < 84:
+                notes.append(
+                    f"{event.label} tombe moins de 12 semaines avant {goal.label} : sa "
+                    "récupération passe avant, et en raccourcit la préparation."
+                )
     return notes
 
 
@@ -313,7 +316,7 @@ def create_plan(data: dict) -> Plan:
     title = data["title"].strip()
     if not title:
         raise TrainingError("Donne un nom au plan.")
-    brief, weeks = draft(data)
+    brief, _ = draft(data | {"with_maybe": False})
     plan = Plan.objects.create(
         title=title,
         goal=data["goal"].strip(),
@@ -322,52 +325,237 @@ def create_plan(data: dict) -> Plan:
         start_date=brief.start,
         streak=_streak(data["streak_id"]),
         contract=_contract(data["contract_id"]),
-        brief=data["raw"] | _snapshot(brief),
+        brief={key: data["raw"][key] for key in SETTINGS},
+        continuous=True,
     )
-    for item in weeks:
-        week = Week.objects.create(
-            plan=plan,
-            number=item.number,
-            monday=item.monday,
-            phase=item.phase,
-            light=item.light,
-            focus=item.focus,
-        )
-        Session.objects.bulk_create(_from_draft(week, s) for s in item.sessions)
+    keep_ahead(plan)
     return plan
 
 
-def _snapshot(brief: builder.Brief) -> dict:
-    """Ce que le plan retient de ses dossards, pour rester lisible s'ils changent ensuite."""
-    events = [*([brief.main] if brief.main else []), *brief.sides]
-    return {
-        "goal_seconds": brief.goal,
-        "race_km": brief.race_km,
-        "races": [
+# --- Plan continu ---------------------------------------------------------------------
+
+
+def _past_week(week: Week, ref_day: date) -> builder.PastWeek:
+    """Une semaine de la base, telle que le constructeur la reprend."""
+    sessions, planned, done, judged = [], 0, 0.0, False
+    for s in week.sessions.all():
+        sessions.append(
+            builder.DraftSession(
+                s.date, s.role, s.title, "", s.duration, s.hard, template_key=s.template_key
+            )
+        )
+        if s.role in builder.NOT_TRAINING:
+            continue
+        judged = judged or s.result != Result.TODO
+        if s.role in builder.NOT_LOAD:
+            continue
+        planned += s.duration
+        done += s.duration * DONE_SHARE.get(s.result, 0)
+    judged = judged and week.monday + timedelta(days=7) <= ref_day
+    minutes = round(done) if judged else planned
+    return builder.PastWeek(
+        week.number,
+        week.monday,
+        week.phase,
+        week.light,
+        sessions,
+        minutes,
+        planned,
+        judged,
+        week.state,
+    )
+
+
+def _horizon(plan: Plan, last: date) -> int:
+    return max(1, (last - plan.start_date).days // 7 + 1)
+
+
+def _last_detailed(plan: Plan) -> date:
+    """Le lundi de la dernière semaine à détailler : la semaine en cours et les sept suivantes."""
+    first = max(plan.start_date, builder.monday_of(today()))
+    return first + timedelta(weeks=DETAILED_WEEKS - 1)
+
+
+@transaction.atomic
+def keep_ahead(plan: Plan) -> bool:
+    """
+    Ajoute les semaines qui manquent pour en avoir toujours huit de détaillées. Ne touche à aucune
+    semaine existante. Une semaine passée sans l'app est créée vide : rien n'y était prévu.
+    """
+    if not plan.continuous or plan.archived_at:
+        return False
+    last = _last_detailed(plan)
+    if plan.weeks.filter(monday=last).exists() and plan.weeks.count() >= _horizon(plan, last):
+        return False
+    # Verrou : deux ouvertures de l'app en même temps n'ajoutent pas deux fois la même semaine.
+    Plan.objects.select_for_update().get(pk=plan.pk)
+    brief = make_brief(plan.brief, plan.start_date, _horizon(plan, last))
+    this_monday = builder.monday_of(today())
+    existing = {w.monday: w for w in plan.weeks.prefetch_related("sessions")}
+    mondays = [plan.start_date + timedelta(weeks=i) for i in range(_horizon(plan, last))]
+    phases = {w.monday: w for w in builder.skeleton(brief)}
+    for monday in mondays:
+        if monday in existing:
+            continue
+        if monday < this_monday:
+            empty = phases[monday]
+            existing[monday] = _save_week(plan, empty, [])
+            continue
+        past = [_past_week(w, today()) for m, w in existing.items() if m < monday]
+        for drafted in builder.extend(brief, past, monday, today()):
+            if drafted.monday in existing:
+                break
+            existing[drafted.monday] = _save_week(plan, drafted, drafted.sessions)
+    return True
+
+
+def _save_week(plan: Plan, item: builder.DraftWeek, sessions: list) -> Week:
+    week = Week.objects.create(
+        plan=plan,
+        number=item.number,
+        monday=item.monday,
+        phase=item.phase,
+        light=item.light,
+        focus=item.focus,
+        state=item.state,
+    )
+    Session.objects.bulk_create(_from_draft(week, s) for s in sessions)
+    return week
+
+
+def season_weeks(plan: Plan) -> list[dict]:
+    """
+    Douze mois : les semaines détaillées telles qu'elles sont en base, les suivantes telles que le
+    plan les construirait aujourd'hui. Rien n'est écrit.
+    """
+    first = max(plan.start_date, builder.monday_of(today()))
+    last = first + timedelta(weeks=SEASON_WEEKS - 1)
+    events = plan_events(plan.start_date)
+    rows = []
+    stored = list(plan.weeks.prefetch_related("sessions"))
+    for week in stored:
+        if week.monday < first:
+            continue
+        sessions = [s for s in week.sessions.all() if s.role not in builder.NOT_TRAINING]
+        longs = [s for s in sessions if s.template_key.startswith("choc-")]
+        rows.append(
             {
-                "date": e.date.isoformat(),
-                "kind": e.kind,
-                "name": e.name,
-                "weight": e.weight,
-                "weekend": e.weekend,
-                "main": e.main,
+                "monday": week.monday,
+                "number": week.number,
+                "phase": week.phase,
+                "light": week.light,
+                "shock": bool(longs),
+                "focus": week.focus,
+                "minutes": sum(s.duration for s in sessions),
+                "sessions": len(sessions),
             }
-            for e in events
-        ],
-    }
+        )
+    following = max((w.monday for w in stored), default=first - timedelta(weeks=1))
+    following += timedelta(weeks=1)
+    if plan.continuous and following <= last:
+        brief = make_brief(plan.brief, plan.start_date, _horizon(plan, last))
+        past = [_past_week(w, today()) for w in stored]
+        try:
+            drafted = builder.extend(brief, past, following, today())
+        except builder.BuilderError as exc:
+            raise TrainingError(str(exc)) from exc
+        for week in drafted:
+            rows.append(
+                {
+                    "monday": week.monday,
+                    "number": None,
+                    "phase": week.phase,
+                    "light": week.light,
+                    "shock": week.shock is not None,
+                    "focus": week.focus,
+                    "minutes": week.minutes,
+                    "sessions": len(week.training),
+                }
+            )
+    for row in rows:
+        end = row["monday"] + timedelta(days=7)
+        row["races"] = [e for e in events if row["monday"] <= e.date < end]
+    return rows
+
+
+def settings_out(plan: Plan) -> dict:
+    busy = busy_days()
+    days = [day | {"busy": busy[index]} for index, day in enumerate(plan.brief["days"])]
+    return {key: plan.brief[key] for key in SETTINGS} | {"days": days}
+
+
+def save_settings(plan: Plan, data: dict, raw: dict) -> Plan:
+    """Nouveaux réglages. Les semaines déjà détaillées ne changent pas."""
+    if not plan.continuous:
+        raise TrainingError("Passe d'abord ce plan en plan continu.")
+    brief = make_brief(data, plan.start_date, DETAILED_WEEKS)
+    try:
+        builder.check_answers(brief)
+    except builder.BuilderError as exc:
+        raise TrainingError(str(exc)) from exc
+    plan.brief = {key: raw[key] for key in SETTINGS}
+    plan.save()
+    return plan
+
+
+@transaction.atomic
+def convert(plan: Plan, restart: bool) -> Plan:
+    """
+    Passe un ancien plan, qui avait une fin, en plan continu. Le passé et la semaine en cours ne
+    changent pas ; une semaine où une séance est validée ou retouchée non plus. `restart` refait le
+    reste dès lundi prochain, sinon les semaines prévues restent jusqu'à la huitième.
+    """
+    if plan.continuous:
+        raise TrainingError("Ce plan est déjà continu.")
+    if plan.archived_at:
+        raise TrainingError("Reprends d'abord ce plan : il est archivé.")
+    old = plan.brief or {}
+    settings = {key: value for key, value in default_brief().items() if key in SETTINGS}
+    settings |= {key: old[key] for key in SETTINGS if key in old}
+    settings["days"] = [
+        {"minutes": d["minutes"], "limit": d.get("limit"), "fixed": d["fixed"]}
+        for d in settings["days"]
+    ]
+    plan.brief = settings
+    plan.continuous = True
+    plan.save()
+    first = builder.monday_of(today()) + timedelta(weeks=1)
+    kept = first if restart else first + timedelta(weeks=DETAILED_WEEKS - 1)
+    for week in plan.weeks.filter(monday__gte=kept).prefetch_related("sessions"):
+        if not any(_is_mine(s) for s in week.sessions.all()):
+            week.delete()
+    keep_ahead(plan)
+    return plan
+
+
+def _is_mine(session: Session) -> bool:
+    """Validée, ajoutée, déplacée ou retouchée à la main : l'app n'y touche plus."""
+    return (
+        session.touched
+        or session.result != Result.TODO
+        or session.date != session.planned_date
+        or bool(session.note)
+    )
 
 
 def brief_marks(brief: builder.Brief) -> list[Mark]:
-    events = [*([brief.main] if brief.main else []), *brief.sides]
-    return [Mark(e.date, e.weight, e.main, e.weekend) for e in events]
+    return [Mark(e.date, e.weight, e.main, e.weekend) for e in brief.events]
 
 
 def plan_marks(plan: Plan) -> list[Mark]:
-    """Les dossards d'un plan enregistré, au format du contrôleur."""
+    """Les dossards d'un plan, au format du contrôleur : les siens, ou sa copie s'il a une fin."""
+    if plan.continuous:
+        events = plan_events(plan.start_date)
+        return [Mark(e.date, e.weight, e.main, e.weekend) for e in events]
     return [
         Mark(date.fromisoformat(r["date"]), r["weight"], r["main"], r["weekend"])
         for r in (plan.brief or {}).get("races", [])
     ]
+
+
+def plan_runs(plan: Plan) -> int:
+    """Courses à pied visées par semaine. Les plans d'avant ce réglage en visaient trois."""
+    return (plan.brief or {}).get("runs", 3)
 
 
 def _from_draft(week: Week, s: builder.DraftSession) -> Session:
@@ -491,7 +679,7 @@ def _editable(session: Session) -> None:
 def _week_of(plan: Plan, day: date) -> Week:
     week = plan.weeks.filter(monday=builder.monday_of(day)).first()
     if week is None:
-        raise TrainingError("Ce jour est hors du plan.")
+        raise TrainingError("Ce jour est hors des semaines détaillées du plan.")
     return week
 
 
@@ -519,7 +707,7 @@ def update_session(session: Session, data: dict) -> Session:
     if target != origin:
         session.week = _week_of(plan, target)
         session.date = target
-    session.auto = False
+    session.auto, session.touched = False, True
     session.save()
     if target != origin:
         _keep_days_filled(plan, origin)
@@ -545,6 +733,7 @@ def add_session(plan: Plan, data: dict) -> Session:
         content=data.get("content", ""),
         duration=data.get("duration", 0),
         hard=data.get("hard", False),
+        touched=True,
     )
     _keep_days_filled(plan, session.date)
     return session
@@ -589,7 +778,7 @@ def week_lines(week: Week) -> WeekLines:
 
 
 def plan_checks(plan: Plan) -> list[Check]:
-    return check_plan([week_lines(w) for w in plan.weeks.all()], plan_marks(plan))
+    return check_plan([week_lines(w) for w in plan.weeks.all()], plan_marks(plan), plan_runs(plan))
 
 
 def is_late(session: Session, ref_day: date) -> bool:
@@ -627,6 +816,14 @@ def active_plan() -> Plan | None:
     )
 
 
+def current_plan() -> Plan | None:
+    """Le plan en cours, ses semaines à venir ajoutées s'il en manque."""
+    plan = active_plan()
+    if plan and keep_ahead(plan):
+        plan = active_plan()
+    return plan
+
+
 def today_sessions(plan: Plan) -> tuple[list[Session], list[Session]]:
     """(séances du jour, séances en retard des sept derniers jours)."""
     ref_day = today()
@@ -643,19 +840,31 @@ def today_sessions(plan: Plan) -> tuple[list[Session], list[Session]]:
 def plan_references(plan: Plan) -> References:
     """Les repères d'un plan : ses réponses d'abord, les repères courants pour le reste."""
     marks, brief = bank.benchmarks(), plan.brief or {}
+    ref = library.parse_time(brief.get("ref_10k", ""), 10) or marks.run_10k
+    if plan.continuous:
+        goal = next_goal(plan)
+        kind, seconds, km = (goal.kind, goal.goal, goal.km) if goal else ("", None, None)
+        return References(ref, marks.swim_400, marks.ftp, kind, seconds, km)
     distance = brief.get("race_km") or library.DISTANCES.get(plan.race_kind)
-    goal = brief.get("goal_seconds")
-    if goal is None and distance and brief.get("goal_time"):
+    seconds = brief.get("goal_seconds")
+    if seconds is None and distance and brief.get("goal_time"):
         # Plans créés avant les dossards : le chrono visé y est en texte.
-        goal = library.parse_time(brief["goal_time"], distance)
-    return References(
-        run_10k=library.parse_time(brief.get("ref_10k", ""), 10) or marks.run_10k,
-        swim_400=marks.swim_400,
-        ftp=marks.ftp,
-        race_kind=plan.race_kind,
-        goal=goal,
-        race_km=brief.get("race_km"),
-    )
+        seconds = library.parse_time(brief["goal_time"], distance)
+    return References(ref, marks.swim_400, marks.ftp, plan.race_kind, seconds, brief.get("race_km"))
+
+
+def next_goal(plan: Plan) -> season.Event | None:
+    """La prochaine course principale d'un plan continu."""
+    coming = plan_events(plan.start_date)
+    return next((e for e in coming if e.main and e.date >= today()), None)
+
+
+def plan_race(plan: Plan) -> tuple[str, date | None]:
+    """Type et date de la course principale que vise le plan aujourd'hui."""
+    if not plan.continuous:
+        return plan.race_kind, plan.race_date
+    goal = next_goal(plan)
+    return (goal.kind, goal.date) if goal else ("", None)
 
 
 def _swappable(session: Session) -> None:
@@ -684,7 +893,7 @@ def swap_options(session: Session) -> list[tuple[Entry, bool]]:
         order = (
             not fits,
             entry.role != session.role,
-            not entry.usable(session.week.phase, plan.race_kind),
+            not entry.usable(session.week.phase, plan_race(plan)[0]),
             used.get(entry.key, 0),
             not entry.favorite,
             rank,
@@ -715,7 +924,7 @@ def swap_session(session: Session, key: str | None) -> Session:
     session.duration = blocks_lib.total_minutes(chosen, entry.role, 0, refs)
     session.hard = entry.is_hard or (entry.role == Role.RUN_LONG and entry.hard is not False)
     session.template_key = entry.key
-    session.auto = False
+    session.auto, session.touched = False, True
     session.save()
     return session
 
@@ -732,7 +941,7 @@ def _next_option(session: Session) -> Entry:
         e
         for e in bank.entries()
         if e.role == session.role
-        and e.usable(session.week.phase, plan.race_kind)
+        and e.usable(session.week.phase, plan_race(plan)[0])
         and e.bounds(refs)[0] <= max(session.duration, 15) + 5
         and (session.hard or not e.is_hard)
     ]

@@ -1,0 +1,68 @@
+/** Réglages du plan en cours : disponibilités, niveau, envies, sur une seule page. */
+
+import type { FormEvent } from "react";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+
+import type { PlanSettings } from "../api/types";
+import { LevelStep, WeekStep, WishStep } from "../components/PlanSteps";
+import { useCurrentPlan, usePlanSettings, useSaveSettings } from "../hooks/useTraining";
+import { errorMessage } from "../lib/status";
+import { NoPlan } from "./TrainingPages";
+
+const BACK = "/entrainement/saison";
+
+export function PlanSettingsPage() {
+  const current = useCurrentPlan();
+  const plan = current.data?.plan;
+  const settings = usePlanSettings(plan?.continuous ? plan.id : null);
+
+  if (current.isPending) return <p className="muted">Chargement…</p>;
+  if (current.isError) return <p className="error">{errorMessage(current.error)}</p>;
+  if (!plan) return <NoPlan />;
+  if (!plan.continuous) {
+    return (
+      <div className="empty">
+        <h2>Ce plan a encore une date de fin</h2>
+        <p>Passe-le en plan continu pour pouvoir changer ses réglages.</p>
+        <Link to={BACK} className="btn btn-primary">
+          Aller à la saison
+        </Link>
+      </div>
+    );
+  }
+  if (settings.isPending) return <p className="muted">Chargement…</p>;
+  if (settings.isError) return <p className="error">{errorMessage(settings.error)}</p>;
+  return <Form planId={plan.id} initial={settings.data} />;
+}
+
+function Form({ planId, initial }: { planId: number; initial: PlanSettings }) {
+  const navigate = useNavigate();
+  const [settings, setSettings] = useState(initial);
+  const save = useSaveSettings(planId);
+  const patch = (changes: Partial<PlanSettings>) => setSettings((prev) => ({ ...prev, ...changes }));
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    save.mutate(settings, { onSuccess: () => navigate(BACK) });
+  }
+
+  return (
+    <form className="form builder" onSubmit={submit}>
+      <h1>Réglages du plan</h1>
+      <p className="muted small">Ils s'appliquent aux semaines pas encore détaillées ; celles qui le sont ne changent pas.</p>
+      <WeekStep settings={settings} patch={patch} />
+      <LevelStep settings={settings} patch={patch} />
+      <WishStep settings={settings} patch={patch} />
+      {save.isError && <p className="error">{errorMessage(save.error)}</p>}
+      <div className="actions">
+        <button type="submit" className="btn btn-primary" disabled={save.isPending}>
+          Enregistrer
+        </button>
+        <Link to={BACK} className="btn">
+          Annuler
+        </Link>
+      </div>
+    </form>
+  );
+}

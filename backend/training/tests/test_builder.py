@@ -668,6 +668,21 @@ def test_nothing_long_right_before_a_race():
         assert all(s.duration <= 60 for s in by_gap.get(-2, []))
 
 
+def test_every_week_says_what_the_races_make_of_it():
+    """Son calendrier : un ultra quinze jours avant le marathon, en plein affûtage."""
+    ultra = side(14, "big", RaceKind.ULTRA, weekday=5, name="Éco-trail")
+    weeks = build(brief(sides=[ultra]))
+    focus = {w.number: w.focus for w in weeks}
+    assert focus[12].startswith("Alléger avant") and "Éco-trail" in focus[12]
+    assert focus[14].startswith("Arriver frais pour") and "Éco-trail" in focus[14]
+    assert focus[15].startswith("Récupérer de") and "Éco-trail" in focus[15]
+    assert "Récupérer de" in focus[16] and "jour J" in focus[16]
+    # Ce que la phase demande d'ordinaire n'a plus cours : ni rythme, ni allure de course.
+    for number in (13, 14, 15):
+        assert "rythme" not in focus[number] and "allure" not in focus[number]
+    assert all("Préparer aussi" not in w.focus for w in weeks if w.phase == Phase.TAPER)
+
+
 # --- Week-ends chocs --------------------------------------------------------------------
 
 

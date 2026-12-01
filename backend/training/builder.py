@@ -268,6 +268,7 @@ class _Planner:
         for week in weeks:
             week.suspended = self.season.suspended(week.monday)
             self._set_light(week, after_shock, after_light)
+            self._set_focus(week)
             factor = self._factor(week)
             if week.phase == Phase.RACE:
                 week.sessions = self._race_week(week)
@@ -296,13 +297,17 @@ class _Planner:
         if week.monday in self.shocks and not after_shock:
             light = False
         week.light = light
-        if light:
-            week.focus = "Semaine allégée : assimiler le travail"
-        elif week.focus not in FOCUS.values():
-            week.focus = FOCUS[week.phase]
-        story = self.season.story(week.monday)
-        if story:
-            week.focus = f"{story}. {week.focus}"[:200]
+
+    def _set_focus(self, week: DraftWeek) -> None:
+        """
+        Ce que vise la semaine. Autour d'un gros dossard, l'objectif de la phase n'a plus cours :
+        seul ce que le dossard impose est dit. La course principale se dit toujours.
+        """
+        plain = "Semaine allégée : assimiler le travail" if week.light else FOCUS[week.phase]
+        story = self.season.story(week.monday, preparing=week.phase in BUILDING)
+        special = week.phase in (Phase.RACE, Phase.RECOVER)
+        alone = week.suspended and not special
+        week.focus = (story if alone and story else ". ".join(filter(None, [story, plain])))[:200]
 
     def _factor(self, week: DraftWeek) -> float:
         """Charge de la semaine, rapportée au volume de départ."""

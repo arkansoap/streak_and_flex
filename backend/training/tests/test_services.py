@@ -462,3 +462,16 @@ def test_preview_works_while_a_plan_is_running(plan):
     assert preview(race_id=goal.id)["weeks"]
     response = client.post("/training/plans", json=brief(race_id=goal.id))
     assert response.status_code == 400 and "déjà en cours" in response.json()["detail"]
+
+
+@pytest.mark.django_db
+def test_a_race_just_after_the_plan_is_announced():
+    """Le défaut : l'éco-trail en principal, Chinon quinze jours après disparaissait sans un mot."""
+    goal = race("2027-03-20", form="marathon", name="Éco-trail")
+    race("2027-04-04", "side", form="marathon", name="Chinon")
+    race("2027-04-11", "maybe", name="Peut-être")
+    race("2027-12-05", "side", name="Très loin")
+    notes = " ".join(preview(race_id=goal.id)["advice"])
+    assert "Chinon" in notes and "04/04/2027" in notes and "après la fin du plan" in notes
+    assert "Peut-être" not in notes and "Très loin" not in notes
+    assert "Peut-être" in " ".join(preview(race_id=goal.id, with_maybe=True)["advice"])

@@ -185,17 +185,23 @@ class Season:
                     found[monday] = event
         return found
 
-    def story(self, monday: date) -> str:
-        """Ce que les dossards font de cette semaine, en une phrase. Vide : rien."""
+    def story(self, monday: date, preparing: bool = True) -> str:
+        """
+        Ce que les dossards secondaires font de cette semaine, en une phrase. Vide : rien.
+        `preparing` : la semaine peut préparer un dossard (ni affûtage ni course principale).
+        """
         week = [monday + timedelta(days=i) for i in range(7)]
         raced = [e for e in self.sides if e.date in week]
         recovering = self.recovering(monday)
         tapering = self.tapering(monday)
-        if recovering:
-            return f"Récupérer de {recovering[-1].label}"
-        if raced and raced[-1].weight != Weight.LIGHT:
+        # Une course en fin de semaine compte plus que la récupération de la précédente.
+        if raced and raced[-1].weight != Weight.LIGHT and (raced[-1].date - monday).days >= 3:
             return f"Arriver frais pour {raced[-1].label}"
+        if recovering:
+            return f"Récupérer de {recovering[-1].label} : que du facile"
+        if raced and raced[-1].weight != Weight.LIGHT:
+            return f"Récupérer de {raced[-1].label}"
         if tapering:
             return f"Alléger avant {tapering[0].label}"
-        target = self.toward(monday)
+        target = self.toward(monday) if preparing else None
         return f"Préparer aussi {target.label}" if target else ""

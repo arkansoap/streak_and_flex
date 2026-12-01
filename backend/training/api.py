@@ -127,11 +127,12 @@ def defaults(request: HttpRequest):
     "/preview", response={200: PreviewOut, 400: Detail}, summary="Plan construit, non enregistré"
 )
 def preview(request: HttpRequest, payload: BriefIn):
-    brief, weeks = services.draft(_brief_data(payload))
+    data = _brief_data(payload)
+    brief, weeks = services.draft(data)
     return {
         "weeks": weeks,
         "checks": check_plan(services.draft_lines(weeks), services.brief_marks(brief)),
-        "advice": services.advice(brief, weeks),
+        "advice": services.advice(brief, weeks) + services.after_the_plan(data, weeks),
         "marks": [*([brief.main] if brief.main else []), *brief.sides],
     }
 

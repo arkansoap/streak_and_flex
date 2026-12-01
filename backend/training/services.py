@@ -45,6 +45,7 @@ LEVELS = {
     Result.MINIMUM: Level.MINIMUM,
 }
 LATE_DAYS = 7
+AFTER_PLAN_WEEKS = 12
 
 
 class TrainingError(Exception):
@@ -195,6 +196,21 @@ def draft_lines(weeks: list[builder.DraftWeek]) -> list[WeekLines]:
             [Line(s.date, s.sport, s.role, s.duration, s.hard, s.race_kind) for s in w.sessions],
         )
         for w in weeks
+    ]
+
+
+def after_the_plan(data: dict, weeks: list[builder.DraftWeek]) -> list[str]:
+    """Les dossards trop proches de la fin du plan pour être ignorés en silence."""
+    if not weeks:
+        return []
+    end = weeks[-1].monday + timedelta(days=6)
+    coming = Race.objects.filter(date__gt=end, date__lte=end + timedelta(weeks=AFTER_PLAN_WEEKS))
+    if not data["with_maybe"]:
+        coming = coming.exclude(status=Race.Status.MAYBE)
+    return [
+        f"{event_of(race).label}, le {races.day_text(race.date)}, tombe après la fin du plan "
+        f"({races.day_text(end)}) : il n'en tient pas compte."
+        for race in coming
     ]
 
 

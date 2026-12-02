@@ -170,8 +170,9 @@ def test_an_unreadable_goal_is_refused(text):
     assert refused(trail(85, 5000, goal=text))
 
 
-@pytest.mark.parametrize(("days", "accepted"), [(167, False), (168, True), (-167, False)])
-def test_two_main_races_are_24_weeks_apart(days, accepted):
+@pytest.mark.parametrize(("days", "accepted"), [(76, False), (77, True), (-76, False)])
+def test_two_main_races_leave_recovery_and_eight_weeks(days, accepted):
+    """Après un marathon (gros) : 3 semaines de récupération puis 8 de préparation."""
     create(body(status="main", name="Marathon de Paris"))
     other = body(status="main", date=(DAY + timedelta(days=days)).isoformat())
     if accepted:
@@ -180,9 +181,18 @@ def test_two_main_races_are_24_weeks_apart(days, accepted):
         return
     assert "Marathon de Paris" in refused(other)
     shown = preview(other)
-    assert "24 semaines" in shown["conflict"]
+    assert "11 semaines" in shown["conflict"]
     # La sortie proposée : le même en secondaire.
     assert create(other | {"status": "side"})["status"] == "side"
+
+
+def test_two_close_main_races_are_signalled():
+    create(body(status="main", name="Marathon de Paris"))
+    other = body(status="main", date=(DAY + timedelta(weeks=11)).isoformat())
+    alerts = preview(other)["alerts"]
+    assert any("Deux principaux" in a and "bloc court" in a for a in alerts)
+    far = body(status="main", date=(DAY + timedelta(weeks=24)).isoformat())
+    assert not any("Deux principaux" in a for a in preview(far)["alerts"])
 
 
 def test_a_considered_race_neither_blocks_nor_is_blocked():
@@ -276,7 +286,7 @@ def test_list_is_sorted_and_counts_days():
     create(body(name="Passé", date=(TODAY - timedelta(days=3)).isoformat()))
     data = client.get("/training/races").json()
     assert [(r["name"], r["days_left"]) for r in data["races"]] == [("Passé", -3), ("Loin", 130)]
-    assert {f["discipline"] for f in data["forms"]} == {"road", "trail", "tri"}
+    assert {f["discipline"] for f in data["forms"]} == {"road", "trail", "tri", "swimrun"}
     assert len([f for f in data["forms"] if f["discipline"] == "tri"]) == 7
 
 
@@ -292,3 +302,38 @@ def test_delete_and_unknown():
     assert client.put(f"/training/races/{race['id']}", json=body()).status_code == 404
     unknown = client.post("/training/races/preview?race_id=999", json=body())
     assert unknown.status_code == 404
+
+
+# --- Swimrun ----------------------------------------------------------------------------------
+
+
+def swimrun(swim_m=7000, run_km=30, elevation=800, **changes):
+    return body(
+        discipline="swimrun",
+        form="",
+        swim_m=swim_m,
+        run_km=run_km,
+        elevation=elevation,
+        sections=12,
+        **changes,
+    )
+
+
+def test_a_swimrun_counts_the_swim_four_times():
+    shown = preview(swimrun())
+    assert shown["form"] == "swimrun"
+    assert shown["weight_auto"] == "big"
+    assert "7 km de nage × 4 + 30 km de course + 800 m D+ = 66 km-effort" in shown["reason"]
+    assert shown["shape"] == "Swimrun 7 km de nage, 30 km de course, 800 m D+"
+    assert preview(swimrun(elevation=2000))["weight_auto"] == "huge"
+    assert preview(swimrun(swim_m=2000, run_km=10, elevation=0))["weight_auto"] == "medium"
+
+
+def test_a_swimrun_needs_its_distances_and_climb():
+    assert "natation totale" in refused(swimrun(swim_m=None))
+    assert "D+" in refused(swimrun(elevation=None))
+    assert create(swimrun(elevation=None, status="maybe"))["incomplete"] is True
+
+
+def test_a_swimrun_keeps_its_sections():
+    assert create(swimrun())["sections"] == 12

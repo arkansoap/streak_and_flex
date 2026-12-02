@@ -21,6 +21,7 @@ import type {
   SpecialInput,
   SpecialPreview,
   SpecialWeek,
+  WeekRefresh,
   SwapOption,
   TemplateInput,
   TrainingBrief,
@@ -94,3 +95,5 @@ export const previewSpecial = (monday: string, input: SpecialInput) =>
 export const putSpecial = (monday: string, input: SpecialInput & { signature: string }) =>
   api<SpecialWeek>(`/training/special/${monday}`, { method: "PUT", json: input });
 export const deleteSpecial = (monday: string) => api<void>(`/training/special/${monday}`, { method: "DELETE" });
+export const previewRefresh = () => api<WeekRefresh>("/training/week/refresh");
+export const applyRefresh = (signature: string) => api<void>("/training/week/refresh", { method: "POST", json: { signature } });

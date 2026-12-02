@@ -37,6 +37,8 @@ from .layout import (
     arrange,
     floor_of,
     session_count,
+    slot_hard,
+    slot_role,
     week_items,
 )
 from .library import floor5
@@ -72,6 +74,7 @@ TAPER_WEEKS = {
     RaceKind.TRI_L: 3,
     RaceKind.TRI_XL: 3,
     RaceKind.TRI_XXL: 3,
+    RaceKind.SWIMRUN: 2,
 }
 LONG_RUN_CAP = {
     RaceKind.RUN10: 100,
@@ -87,9 +90,11 @@ LONG_RUN_CAP = {
     RaceKind.TRI_L: 150,
     RaceKind.TRI_XL: 150,
     RaceKind.TRI_XXL: 150,
+    RaceKind.SWIMRUN: 180,
 }
 # Courses pour lesquelles la sortie longue s'allonge d'elle-même, sans attendre le volume.
 LONG_KINDS = {
+    RaceKind.SWIMRUN,
     RaceKind.MARATHON,
     RaceKind.LONG_ROAD,
     RaceKind.TRAIL,
@@ -107,6 +112,10 @@ BONUS_IDEAL, BONUS_MAX = 45, 60
 BONUS_SHARE = 0.75
 FIRST_WEEK_FLOOR = 150
 RUN_SHARE = 0.6
+# Préparation de swimrun : la course à pied garde la moitié du temps, le vélo une sortie souple,
+# et le reste du vélo passe à la natation.
+SWIMRUN_RUN_SHARE = 0.5
+SWIMRUN_BIKE = 45
 # Temps qu'il faut au moins à 2 vélos et 2 natations.
 OTHER_FLOORS = {Sport.BIKE: 90, Sport.SWIM: 60}
 FOCUS = {
@@ -120,7 +129,28 @@ FOCUS = {
 BUILDING = (Phase.BASE, Phase.DEVELOP, Phase.SPECIFIC)
 NOT_TRAINING = (Role.RECOVERY, Role.RACE)
 NOT_LOAD = (*NOT_TRAINING, Role.STRENGTH)
+# En dernier recours, une séance raccourcit jusqu'aux trois quarts de son minimum, jamais moins.
+FLOOR_MINUTES = {
+    role: max(20, ceil(minutes * 0.75 / 5) * 5) for role, minutes in MIN_MINUTES.items()
+}
+# Allure course en phase spécifique : minutes visées à la première et à la dernière semaine, et
+# les intensités qui y comptent. Pour un marathon, l'allure prédite compte avec l'allure visée.
+PACE_DOSE: dict[str, tuple[int, int, tuple[str, ...]]] = {
+    RaceKind.RUN10: (10, 25, ("race", "10k")),
+    RaceKind.HALF: (15, 40, ("race", "half")),
+    RaceKind.MARATHON: (20, 60, ("race", "marathon")),
+    RaceKind.LONG_ROAD: (20, 60, ("race", "marathon")),
+}
 DAY_NAMES = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+
+
+@dataclass(frozen=True)
+class Pace:
+    """L'allure course que la semaine demande : quelle séance la porte, combien de minutes."""
+
+    role: str
+    minutes: float
+    zones: tuple[str, ...]
 
 
 class BuilderError(Exception):
@@ -377,6 +407,8 @@ class _Planner:
         self.taper_factor = 1.0
         self.goal: Event | None = None
         self.refs = brief.refs
+        self.pace: Pace | None = None
+        self.specific = _specific_ranks(brief)
 
     def _first_long(self) -> float:
         return max(MIN_MINUTES[Role.RUN_LONG], self.brief.minutes.get(Sport.RUN, 0) * 0.42)
@@ -465,6 +497,7 @@ class _Planner:
             self.taper_factor = week.taper
             self.week_keys = set()
             self.days = self.brief.days
+            self.pace = None
             week.special = self.brief.specials.get(week.monday)
             week.suspended = self.season.suspended(week.monday)
             self._set_light(week, self.state.shock, self.after_light)
@@ -551,6 +584,8 @@ class _Planner:
         """
         least = 85 + MIN_MINUTES[Role.RUN_EASY] * max(0, runs - 2)
         share = 0 if self.kind in TRIATHLONS else RUN_SHARE
+        if self.kind == RaceKind.SWIMRUN:
+            share = SWIMRUN_RUN_SHARE
         wanted = max(least, sum(minutes.values()) * share) - minutes[Sport.RUN]
         spare = {s: max(0.0, minutes[s] - low) for s, low in OTHER_FLOORS.items()}
         taken = min(max(0.0, wanted), sum(spare.values()))
@@ -561,6 +596,18 @@ class _Planner:
             Sport.RUN: minutes[Sport.RUN] + taken,
             **{s: minutes[s] - spare[s] * part for s in OTHER_FLOORS},
         }
+
+    def _swimrun_minutes(self, minutes: dict[str, float]) -> dict[str, float]:
+        """Vers un swimrun, le vélo garde une sortie souple ; son reste va à la natation."""
+        bike = min(minutes[Sport.BIKE], SWIMRUN_BIKE)
+        swim = minutes[Sport.SWIM] + minutes[Sport.BIKE] - bike
+        return {**minutes, Sport.BIKE: bike, Sport.SWIM: swim}
+
+    def _toward_swimrun(self, week: DraftWeek) -> bool:
+        target = self._target(week)
+        heavy_side = target is not None and target.heavy and target.kind == RaceKind.SWIMRUN
+        building = week.phase in BUILDING or week.phase == Phase.TAPER
+        return building and (self.kind == RaceKind.SWIMRUN or heavy_side)
 
     # --- Semaine ordinaire ---
 
@@ -603,6 +650,8 @@ class _Planner:
     def _ordinary_week(self, week: DraftWeek, factor: float) -> list[DraftSession]:
         runs = self._runs(week)
         frame, minutes = self._frame(week), self._balance(self._minutes(factor), runs)
+        if self._toward_swimrun(week):
+            minutes = self._swimrun_minutes(minutes)
         share = self._share(week, frame)
         volume = sum(minutes.values()) * share
         if volume < 60 and share < 0.5:
@@ -644,7 +693,31 @@ class _Planner:
             sharper = self._arrange(_sharpened(items), strength, frame)
             if _hard_count(sharper) > _hard_count(placed) and len(sharper) == len(placed):
                 placed = sharper
+        self.pace = self._pace(week, target, {p.item.role for p in placed if not p.fixed})
         return self._fill(week, frame, placed, minutes, target, long_run)
+
+    def _pace(self, week: DraftWeek, target: Event | None, roles: set[str]) -> Pace | None:
+        """
+        En phase spécifique d'une course sur route, une séance au moins travaille l'allure course,
+        de plus en plus longtemps. Pour un marathon, la sortie longue la porte, sauf quand elle part
+        en trail (dossard secondaire, case trail) : la qualité la prend alors. Pour un 10 km ou un
+        semi, c'est la qualité. Pas en semaine allégée.
+        """
+        dose = PACE_DOSE.get(self.kind)
+        rank = self.specific.get(week.monday)
+        if dose is None or rank is None or week.light:
+            return None
+        low, high, zones = dose
+        index, count = rank
+        minutes = low + (high - low) * index / max(1, count - 1)
+        trail_long = (target is not None and _is_oriented(Role.RUN_LONG, target)) or (
+            self.brief.trail and week.number % 2 == 1
+        )
+        order = [Role.RUN_QUALITY]
+        if self.kind in (RaceKind.MARATHON, RaceKind.LONG_ROAD) and not trail_long:
+            order.insert(0, Role.RUN_LONG)
+        role = next((r for r in order if r in roles), None)
+        return Pace(role, minutes, zones) if role else None
 
     def _easy_minutes(self, minutes: dict, long_run: float, easy_only: bool) -> dict[str, float]:
         """Ce qui reste à chaque sport, sortie longue et qualité déduites."""
@@ -661,12 +734,17 @@ class _Planner:
         return self.cache[key]
 
     def _without_races(self, items: list[Item], week: DraftWeek) -> list[Item]:
-        """Une course remplace la sortie longue ; un triathlon, le vélo long et une natation."""
+        """
+        Une course remplace la sortie longue ; un triathlon, le vélo long et une natation ; un
+        swimrun, une natation.
+        """
         left = list(items)
         for event in self._sides_of(week):
             roles = [Role.RUN_LONG]
             if event.tri:
                 roles += [Role.BIKE_LONG, Role.SWIM]
+            elif event.kind == RaceKind.SWIMRUN:
+                roles += [Role.SWIM]
             for role in roles:
                 match = next((i for i in left if i.role == role), None)
                 if match:
@@ -705,9 +783,19 @@ class _Planner:
     def _targets(
         self, week: DraftWeek, placed: list[Placed], minutes: dict, long_run: float
     ) -> dict[int, int]:
-        """Durée visée de chaque séance, d'après le volume de son sport et la part du jour."""
-        run, bike, swim = (minutes[s] for s in (Sport.RUN, Sport.BIKE, Sport.SWIM))
-        counts = Counter(p.item.role for p in placed)
+        """
+        Durée visée de chaque séance, d'après le volume de son sport et la part du jour. Un créneau
+        fixe prend son temps sur celui de son sport : les autres séances se partagent le reste,
+        sans descendre sous leur minimum.
+        """
+        held = Counter()
+        for p in placed:
+            if p.fixed and not p.kept:
+                held[p.fixed.sport] += p.fixed.minutes
+        run, bike, swim = (
+            max(0.0, minutes[s] - held[s]) for s in (Sport.RUN, Sport.BIKE, Sport.SWIM)
+        )
+        counts = Counter(p.item.role for p in placed if not p.fixed)
         long_run = long_run if counts[Role.RUN_LONG] else 0
         quality = _quality_minutes(run, long_run)
         left = run - long_run - (quality if counts[Role.RUN_QUALITY] else 0)
@@ -795,7 +883,9 @@ class _Planner:
     def _fixed_session(self, week: DraftWeek, placed: Placed, minutes: int) -> DraftSession:
         slot = placed.fixed
         assert slot is not None
-        content = "Créneau fixe."
+        if slot.content == "bank" and slot.sport != Sport.STRENGTH:
+            return self._fixed_from_bank(week, placed, minutes)
+        content = "Créneau fixe. Le club décide du contenu."
         if slot.hard and not placed.item.hard:
             content += " À prendre souple : une course est toute proche."
         if minutes < slot.minutes:
@@ -811,6 +901,21 @@ class _Planner:
             fixed=True,
         )
 
+    def _fixed_from_bank(self, week: DraftWeek, placed: Placed, minutes: int) -> DraftSession:
+        """Le créneau rempli par une séance de la banque de son type, à sa durée."""
+        slot = placed.fixed
+        role = placed.item.role
+        entry = self._choose(week, role, minutes, minutes, placed.item.hard, set(), None)
+        title = f"{slot.label} : {entry.title}" if slot.label else entry.title
+        session = DraftSession(week.day(placed.day), role, title[:120], time=slot.time, fixed=True)
+        session.apply(entry, minutes, self.refs)
+        session.title = title[:120]
+        session.hard = placed.item.hard
+        if slot_hard(slot) and not placed.item.hard:
+            session.content = "À prendre souple : une course est toute proche.\n" + session.content
+        self.week_keys.add(entry.key)
+        return session
+
     # --- Choix dans la banque ---
 
     def _choose(self, week, role, minutes, cap, hard_ok, themes, target) -> Entry:
@@ -825,13 +930,15 @@ class _Planner:
             limit = min(cap, max(minutes * 1.25, 55))
             if week.light:
                 limit = min(limit, 55)
-        oriented = target is not None and _is_oriented(role, target)
+        pace = self.pace if self.pace and self.pace.role == role else None
+        # La séance qui porte l'allure course reste tournée vers la course principale.
+        oriented = pace is None and target is not None and _is_oriented(role, target)
         tries = [(week.phase, kind), (Phase.BASE, kind), (Phase.DEVELOP, kind)]
         if oriented:
             tries = [(Phase.SPECIFIC, target.kind), *tries]
         # Une semaine sur deux seulement : l'autre garde les sorties propres à la course visée.
         trail = self.brief.trail and role == Role.RUN_LONG and week.number % 2 == 1
-        trail = trail and not oriented and not week.light and week.phase in BUILDING
+        trail = trail and not oriented and not week.light and week.phase in BUILDING and not pace
         if trail:
             tries = [(Phase.DEVELOP, RaceKind.TRAIL), *tries]
         # Si rien ne tient dans la phase (semaine allégée, petit créneau), on regarde les autres.
@@ -855,11 +962,19 @@ class _Planner:
             options = calm or options
         if not options:
             return catalog.FALLBACKS[role]
+        at_pace = {}
+        if pace:
+            for entry, _, _ in options:
+                fitted = blocks_lib.fit(entry.blocks, role, minutes, refs)
+                at_pace[entry.key] = blocks_lib.zone_minutes(fitted, role, pace.zones, refs)
 
         def order(option):
             entry, high, rank = option
+            dose = at_pace.get(entry.key, 0)
             return (
+                bool(pace) and dose < pace.minutes * 0.75,
                 entry.key in self.week_keys or self.history.recent(entry.key, week.number),
+                bool(pace) and dose > pace.minutes * 1.5,
                 oriented and target.kind not in entry.races,
                 trail and RaceKind.TRAIL not in entry.races,
                 (role, blocks_lib.focus(entry.blocks, role)) in themes,
@@ -1049,6 +1164,10 @@ class _Planner:
         total = min(event.weekend or 0, days[SAT].minutes + days[SUN].minutes, limit * SHOCK_SHARE)
         # Ni plus de 1,5 fois la plus longue sortie faite, ni plus de 1,25 fois le choc d'avant.
         role = Role.BIKE_LONG if event.tri else Role.RUN_LONG
+        # Une sortie longue en créneau fixe dans la semaine : pas de place pour deux de plus.
+        longs = (Role.RUN_LONG, Role.BIKE_LONG)
+        if any(slot_role(slot) in longs for day in days for slot in day.fixed):
+            return None
         plain = [
             s.duration
             for s in self.past
@@ -1074,8 +1193,11 @@ class _Planner:
         frame.calm = frozenset(range(7))
         room = max(0.0, limit - first - second)
         ordinary = self._minutes(1.0)
+        if self._toward_swimrun(week):
+            ordinary = self._swimrun_minutes(ordinary)
         rest = {s: room * ordinary[s] / max(1.0, sum(ordinary.values())) for s in ordinary}
-        items = week_items(min(session_count(room), 7), rest, rest, event.kind, True, "", False)
+        kind = self.kind if self.kind == RaceKind.SWIMRUN else event.kind
+        items = week_items(min(session_count(room), 7), rest, rest, kind, True, "", False)
         placed = self._arrange(items, 0, frame)
         return sessions + self._fill(week, frame, placed, rest, None)
 
@@ -1171,13 +1293,36 @@ class _Planner:
 
         while total() > limit:
             chosen = [s for s in week.training if counted(s)]
-            if _shorten_one(chosen, self.refs):
-                continue
             if not chosen:
                 return
-            # Les séances en plus, puis le vélo et la natation (hors triathlon), puis les plus
-            # courtes ; un créneau fixe en dernier.
+            # D'abord les séances faciles, jusqu'à leur minimum.
+            if _shorten_one([s for s in chosen if s.role in SOFT_ROLES], self.refs):
+                continue
+            # Une séance facile de moins plutôt qu'une longue ou une qualité raccourcie.
+            per_sport = Counter(s.sport for s in chosen)
+            # Les courses à pied voulues restent : seul un footing en plus de celles-ci peut partir.
+            runs = sum(1 for s in week.training if s.sport == Sport.RUN)
+            spare = [
+                s
+                for s in chosen
+                if not s.fixed
+                and not s.hard
+                and s.role in SOFT_ROLES
+                and per_sport[s.sport] > 1
+                and (s.sport != Sport.RUN or runs > self._runs(week))
+            ]
+            if spare:
+                key = lambda s: (not s.extra, s.sport == Sport.RUN, s.duration)  # noqa: E731
+                week.sessions.remove(min(spare, key=key))
+                continue
+            if _shorten_one(chosen, self.refs):
+                continue
+            if _shorten_one(chosen, self.refs, floor=True):
+                continue
+            # Les séances en plus, puis le vélo et la natation (hors triathlon), en gardant la
+            # seule séance d'un sport, puis les plus courtes ; un créneau fixe en dernier.
             run_first = self.kind not in TRIATHLONS
+            per_sport = Counter(s.sport for s in chosen)
             droppable = sorted(
                 chosen,
                 key=lambda s: (
@@ -1185,6 +1330,7 @@ class _Planner:
                     s.hard,
                     not s.extra,
                     run_first and s.sport == Sport.RUN,
+                    per_sport[s.sport] == 1,
                     s.duration,
                 ),
             )
@@ -1264,12 +1410,12 @@ def check_answers(brief: Brief) -> None:
                 f"Le {DAY_NAMES[index]}, deux créneaux fixes du même sport : "
                 "un doublé mélange deux sports."
             )
-        if sum(f.hard for f in day.fixed) > 1:
+        if sum(slot_hard(f) for f in day.fixed) > 1:
             raise BuilderError(f"Le {DAY_NAMES[index]} porte deux créneaux fixes durs.")
     for index in range(7):
         following = (index + 1) % 7
-        if any(f.hard for f in brief.days[index].fixed) and any(
-            f.hard for f in brief.days[following].fixed
+        if any(slot_hard(f) for f in brief.days[index].fixed) and any(
+            slot_hard(f) for f in brief.days[following].fixed
         ):
             raise BuilderError(
                 f"Créneaux fixes durs {DAY_NAMES[index]} et {DAY_NAMES[following]} : "
@@ -1313,6 +1459,19 @@ def skeleton(brief: Brief) -> list[DraftWeek]:
     while len(weeks) < brief.horizon:
         add([Phase.BASE] * MAINTENANCE_WEEKS + [Phase.DEVELOP] * MAINTENANCE_WEEKS, None)
     return weeks[: brief.horizon]
+
+
+def _specific_ranks(brief: Brief) -> dict[date, tuple[int, int]]:
+    """Pour chaque semaine spécifique : son rang dans le bloc de sa course, et leur nombre."""
+    blocks: dict[date, list[date]] = {}
+    for week in skeleton(brief):
+        if week.phase == Phase.SPECIFIC and week.goal is not None:
+            blocks.setdefault(week.goal.date, []).append(week.monday)
+    return {
+        monday: (index, len(mondays))
+        for mondays in blocks.values()
+        for index, monday in enumerate(mondays)
+    }
 
 
 def _block(goal: Event, start: date) -> list[str]:
@@ -1363,6 +1522,8 @@ def _is_oriented(role: str, target: Event) -> bool:
         return True
     if not target.heavy:
         return False
+    if target.kind == RaceKind.SWIMRUN:
+        return role in (Role.RUN_QUALITY, Role.RUN_EASY, Role.SWIM)
     if target.tri:
         long = target.kind in LONG_TRIATHLONS
         return role in (Role.BIKE_QUALITY, Role.SWIM) or (long and role == Role.RUN_LONG)
@@ -1394,11 +1555,11 @@ SOFT_ROLES = {Role.RUN_EASY, Role.BIKE_EASY, Role.SWIM}
 LONG_ROLES = {Role.RUN_LONG, Role.BIKE_LONG}
 
 
-def _shorten_one(sessions: list[DraftSession], refs: References) -> bool:
+def _shorten_one(sessions: list[DraftSession], refs: References, floor: bool = False) -> bool:
     """
-    Raccourcit une séance : les plus longues des faciles, puis les longues, puis les autres, et
-    en dernier remplace par une séance de base celle qui ne peut pas raccourcir. Les créneaux
-    fixes ne bougent pas.
+    Raccourcit une séance : les plus longues des faciles, puis les longues, puis les autres, sans
+    passer sous la durée minimale de son type. `floor` : en dernier recours, jusqu'aux trois
+    quarts de ce minimum. Les créneaux fixes ne bougent pas.
     """
     movable = [s for s in sorted(sessions, key=lambda s: -s.duration) if s.entry and not s.fixed]
     soft = [s for s in movable if s.role in SOFT_ROLES]
@@ -1407,7 +1568,13 @@ def _shorten_one(sessions: list[DraftSession], refs: References) -> bool:
     ordered = [*soft, *long, *firm]
     long_enough = [s for s in ordered if s.duration - 5 >= MIN_MINUTES[s.role]]
     tries = [(s, s.entry) for s in long_enough]
-    tries += [(s, catalog.FALLBACKS[s.role]) for s in [*long_enough, *ordered]]
+    tries += [(s, catalog.FALLBACKS[s.role]) for s in long_enough]
+    if floor:
+        tries += [
+            (s, catalog.FALLBACKS[s.role])
+            for s in ordered
+            if s.duration - 5 >= FLOOR_MINUTES[s.role]
+        ]
     return any(s.shorten(entry, refs) for s, entry in tries)
 
 

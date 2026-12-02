@@ -32,6 +32,7 @@ WORDS: dict[str, list[tuple[str, str]]] = {
         (r"\bseuil\b|\bsv2\b|\btempo\b|\bsoutenue?s?\b", "threshold"),
         (r"lignes? droites?|\bligne\b", "stride"),
         (r"c[ôo]tes?\b|mont[ée]es?\b", "hill"),
+        (r"\bdescentes?\b", "descent"),
         (r"\bvives?\b|\bvite\b|\brapides?\b", "10k"),
     ],
     Sport.BIKE: [

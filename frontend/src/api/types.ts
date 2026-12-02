@@ -370,7 +370,8 @@ export type RaceKind =
   | "tri_half"
   | "tri_l"
   | "tri_xl"
-  | "tri_xxl";
+  | "tri_xxl"
+  | "swimrun";
 export type SessionRole =
   | "run_long"
   | "run_quality"
@@ -384,12 +385,19 @@ export type SessionRole =
   | "race";
 export type SessionResult = "todo" | "done" | "adapted" | "minimum" | "skipped";
 
+/** Type d'un créneau fixe ; `""` : déduit par le serveur (longue dès 1 h 30 à pied, 2 h à vélo). */
+export type SlotKind = "" | "easy" | "quality" | "long";
+
 export interface FixedSlot {
   sport: CoreSport | "strength";
   label: string;
   minutes: number;
   time: string | null;
+  /** Ancienne case « dure » : vaut `kind: "quality"` tant que `kind` est vide. */
   hard: boolean;
+  kind: SlotKind;
+  /** `club` : le club décide du contenu ; `bank` : le plan y met une séance de la banque. */
+  content: "club" | "bank";
 }
 
 export interface BriefDay {
@@ -413,6 +421,8 @@ export interface PlanSettings {
   /** Courses à pied visées une semaine de base. */
   runs: number;
   trail: boolean;
+  /** Rendu par le serveur seulement : ce que les créneaux fixes coûtent au reste de la semaine. */
+  notes?: string[];
 }
 
 /** Les réponses de l'assistant : mêmes réponses, mêmes dossards, même plan. */
@@ -641,7 +651,7 @@ export interface SwapOption {
 
 /* --- Dossards --- */
 
-export type RaceDiscipline = "road" | "trail" | "tri";
+export type RaceDiscipline = "road" | "trail" | "tri" | "swimrun";
 export type RaceStatus = "main" | "side" | "maybe";
 export type RaceWeight = "light" | "medium" | "big" | "huge";
 export type RaceFormKey =
@@ -656,7 +666,8 @@ export type RaceFormKey =
   | "tri_half"
   | "tri_l"
   | "tri_xl"
-  | "tri_xxl";
+  | "tri_xxl"
+  | "swimrun";
 
 /** La fiche. Seuls les champs de la discipline comptent, le serveur vide les autres. */
 export interface RaceInput {
@@ -671,6 +682,8 @@ export interface RaceInput {
   swim_m: number | null;
   bike_km: number | null;
   run_km: number | null;
+  /** Swimrun : nombre de sections, pour information. */
+  sections: number | null;
   goal: string;
   /** Vide : poids déduit. */
   weight: RaceWeight | "";
@@ -783,4 +796,10 @@ export interface SpecialPreview {
   warnings: string[];
   current: ProposedVersion;
   proposed: ProposedVersion;
+}
+
+/** La fin de la semaine en cours refaite avec les réglages du moment. */
+export interface WeekRefresh extends SpecialPreview {
+  /** Les réglages du moment donnent la même fin de semaine : rien à faire. */
+  unchanged: boolean;
 }

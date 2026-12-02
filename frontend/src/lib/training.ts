@@ -38,6 +38,7 @@ export const RACE_KINDS = [
   { kind: "tri_l", label: "Triathlon L" },
   { kind: "tri_xl", label: "Triathlon XL" },
   { kind: "tri_xxl", label: "Triathlon XXL" },
+  { kind: "swimrun", label: "Swimrun" },
 ] as const satisfies readonly { kind: RaceKind; label: string }[];
 
 /** Les types de séance qu'on peut ajouter à la main ou mettre dans la banque. */

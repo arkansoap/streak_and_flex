@@ -139,6 +139,12 @@ function WeekView({ plan, week }: { plan: TrainingPlanDetail; week: TrainingWeek
               {week.special ? "Semaine à part : modifier" : "Semaine à part"}
             </Link>
             {!week.special && <span className="muted small special-hint">Pas de vélo, pas de piscine, moins de temps…</span>}
+            {/* Seulement la semaine en cours : les suivantes reçoivent des propositions. */}
+            {!week.special && todayIso() >= week.monday && (
+              <Link to="/entrainement/recalcul" className="btn">
+                Recalculer la fin de semaine
+              </Link>
+            )}
           </div>
         )}
       </div>

@@ -184,6 +184,17 @@ function Distances({ input, onChange }: PartProps) {
       </div>
     );
   }
+  if (input.discipline === "swimrun") {
+    const climbing = input.status !== "maybe";
+    return (
+      <div className="row">
+        <NumberField label="Natation totale (m)" value={input.swim_m} step={1} required onChange={(swim_m) => onChange({ swim_m })} />
+        <NumberField label="Course totale (km)" value={input.run_km} required onChange={(run_km) => onChange({ run_km })} />
+        <NumberField label={climbing ? "D+ (m)" : "D+ (m), facultatif"} value={input.elevation} step={1} min={0} required={climbing} onChange={(elevation) => onChange({ elevation })} />
+        <NumberField label="Sections, facultatif" value={input.sections} step={1} min={1} onChange={(sections) => onChange({ sections })} />
+      </div>
+    );
+  }
   const trail = input.discipline === "trail";
   const free = trail || input.form === "other";
   return (

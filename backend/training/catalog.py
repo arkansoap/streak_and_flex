@@ -19,6 +19,9 @@ TRI = sorted(TRIATHLONS)
 LONG_TRI = list(LONG_TRIATHLONS)
 ROAD = [RaceKind.RUN10, RaceKind.HALF, RaceKind.MARATHON]
 TRAILS = [RaceKind.TRAIL, RaceKind.ULTRA]
+# Les 30 km de course d'un swimrun se courent sur sentier : mêmes côtes, même sortie longue.
+OFF_ROAD = [*TRAILS, RaceKind.SWIMRUN]
+SWIMRUN = [RaceKind.SWIMRUN]
 VERY_LONG = [RaceKind.ULTRA, RaceKind.LONG_ROAD]
 
 
@@ -269,11 +272,46 @@ RUN_QUALITY = [
         races=[RaceKind.MARATHON, RaceKind.LONG_ROAD],
     ),
     run(
+        "mar-15",
+        "15 min à allure marathon",
+        [SPE],
+        reps(2, 15, "min", "race", 3, "min", to=3),
+        races=[RaceKind.MARATHON, RaceKind.LONG_ROAD],
+    ),
+    run(
+        "mar-20",
+        "20 min à allure marathon",
+        [SPE],
+        reps(2, 20, "min", "race", 4, "min", to=3),
+        races=[RaceKind.MARATHON, RaceKind.LONG_ROAD],
+    ),
+    run(
+        "mar-steady",
+        "Allure marathon en continu",
+        [SPE],
+        effort(20, "race", to=50),
+        races=[RaceKind.MARATHON, RaceKind.LONG_ROAD],
+    ),
+    run(
+        "half-15",
+        "15 min à allure course",
+        [SPE],
+        reps(2, 15, "min", "race", 3, "min", to=3),
+        races=[RaceKind.HALF],
+    ),
+    run(
+        "10k-3",
+        "3 km à allure course",
+        [SPE],
+        reps(2, 3, "km", "race", 3, "min", to=3),
+        races=[RaceKind.RUN10],
+    ),
+    run(
         "trail-5",
         "5 min en côte",
         [SPE],
         reps(4, 5, "min", "hill", 3, "min", to=7, note="descente souple"),
-        races=TRAILS,
+        races=OFF_ROAD,
         gear=["hill"],
     ),
     run(
@@ -281,7 +319,7 @@ RUN_QUALITY = [
         "10 min en côte",
         [SPE],
         reps(2, 10, "min", "hill", 4, "min", to=4, note="descente souple"),
-        races=TRAILS,
+        races=OFF_ROAD,
         gear=["hill"],
     ),
     run(
@@ -289,7 +327,7 @@ RUN_QUALITY = [
         "8 min à allure semi, en terrain vallonné",
         [SPE],
         reps(2, 8, "min", "half", 2, "min", to=5),
-        races=TRAILS,
+        races=OFF_ROAD,
     ),
     run(
         "tri-10",
@@ -365,6 +403,26 @@ RUN_OTHER = [
         ROAD + TRI,
     ),
     Entry(
+        "long-race-30",
+        Role.RUN_LONG,
+        "Sortie longue, longs blocs à allure course",
+        [
+            effort(30, "easy", to=70),
+            reps(2, 15, "min", "race", 5, "min", value_max=30, to=3),
+            effort(10, "easy", to=15),
+        ],
+        [SPE],
+        [RaceKind.MARATHON, RaceKind.LONG_ROAD],
+    ),
+    Entry(
+        "long-race-finish",
+        Role.RUN_LONG,
+        "Sortie longue, fin à allure course",
+        [effort(50, "easy", to=100), effort(15, "race", to=45), effort(5, "easy", to=10)],
+        [SPE],
+        [RaceKind.HALF, RaceKind.MARATHON, RaceKind.LONG_ROAD],
+    ),
+    Entry(
         "long-fartlek",
         Role.RUN_LONG,
         "Sortie longue variée",
@@ -381,7 +439,7 @@ RUN_OTHER = [
         "Sortie longue trail",
         [effort(45, "easy", to=240, note="avec du dénivelé, marche dans les pentes raides")],
         [DEV, SPE],
-        TRAILS,
+        OFF_ROAD,
         ["hill"],
     ),
     Entry(
@@ -950,7 +1008,7 @@ LONG_DISTANCE = [
         "ultra-descent",
         "Descentes",
         [DEV, SPE],
-        reps(4, 3, "min", "marathon", 3, "min", to=10, note="en descente, pas courts et relâchés"),
+        reps(4, 3, "min", "descent", 3, "min", to=10, note="pas courts et relâchés"),
         races=TRAILS,
         gear=["hill"],
     ),
@@ -1089,6 +1147,82 @@ LONG_DISTANCE = [
     ),
 ]
 
+# Swimrun : la nage se fait avec pull-buoy et plaquettes, souvent en combinaison, et s'enchaîne
+# avec la course chaussures mouillées. Formats courants, sans source consultée, à faire relire.
+SWIMRUN_SESSIONS = [
+    swim(
+        "swimrun-pull",
+        "Swimrun : nage longue en pull et plaquettes",
+        effort(800, "pull", "m", to=2500, note="pull-buoy et plaquettes, comme en course"),
+        warm=warm_mixed,
+        drills=drill("rattrapé devant", to=4),
+        phases=[DEV, SPE],
+        races=SWIMRUN,
+        gear=["pull", "paddles"],
+    ),
+    swim(
+        "swimrun-400",
+        "Swimrun : 400 m soutenus en pull",
+        reps(3, 400, "m", "threshold", 30, to=6, note="pull-buoy et plaquettes"),
+        warm=warm_fifties,
+        drills=drill("godille devant", to=4),
+        pre=pre_pull(),
+        phases=[SPE],
+        races=SWIMRUN,
+        gear=["pull", "paddles"],
+    ),
+    Entry(
+        "swimrun-open",
+        Role.SWIM,
+        "Swimrun : eau libre en combinaison",
+        [
+            effort(10, "easy", to=15, note="mise à l'eau, le temps de s'habituer à la combinaison"),
+            effort(
+                1000,
+                "steady",
+                "m",
+                to=3000,
+                note="entre deux repères, la tête levée tous les 6 à 8 mouvements",
+            ),
+            effort(5, "easy", to=10),
+        ],
+        [SPE],
+        SWIMRUN,
+        ["open_water", "wetsuit"],
+    ),
+    Entry(
+        "swimrun-swim-run",
+        Role.SWIM,
+        "Swimrun : nage puis course",
+        [
+            effort(10, "easy", to=15),
+            effort(600, "steady", "m", to=1500, note="pull-buoy et plaquettes"),
+            effort(
+                15, "easy", to=40, sport="run", note="dès la sortie de l'eau, chaussures aux pieds"
+            ),
+        ],
+        [DEV, SPE],
+        SWIMRUN,
+        ["pull", "paddles"],
+    ),
+    Entry(
+        "swimrun-alternate",
+        Role.SWIM,
+        "Swimrun : alternances nage et course",
+        [
+            effort(10, "easy", sport="run"),
+            effort(400, "steady", "m", to=800, sport="swim", note="en combinaison si possible"),
+            effort(15, "easy", to=25, sport="run", note="chaussures mouillées, allure régulière"),
+            effort(400, "steady", "m", to=800, sport="swim"),
+            effort(15, "easy", to=25, sport="run", note="allure régulière"),
+            effort(5, "easy", sport="run"),
+        ],
+        [SPE],
+        SWIMRUN,
+        ["open_water"],
+    ),
+]
+
 ENTRIES: list[Entry] = [
     *RUN_QUALITY,
     *RUN_OTHER,
@@ -1098,6 +1232,7 @@ ENTRIES: list[Entry] = [
     *SWIM,
     *STRENGTH,
     *LONG_DISTANCE,
+    *SWIMRUN_SESSIONS,
 ]
 BY_KEY = {entry.key: entry for entry in ENTRIES}
 

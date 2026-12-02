@@ -21,6 +21,8 @@ class FixedSlotIn(Schema):
     minutes: int = Field(..., ge=10, le=600)
     time: Time | None = None
     hard: bool = False
+    kind: Literal["", "easy", "quality", "long"] = ""
+    content: Literal["club", "bank"] = "club"
 
 
 class DayIn(Schema):
@@ -194,6 +196,7 @@ class SettingsIn(Schema):
 
 class SettingsOut(SettingsIn):
     days: list[DayOut]
+    notes: list[str] = []
 
 
 class ConvertIn(Schema):
@@ -288,6 +291,16 @@ class SpecialPreviewOut(Schema):
     warnings: list[str]
     current: ProposedVersionOut
     proposed: ProposedVersionOut
+
+
+class RefreshOut(SpecialPreviewOut):
+    """`unchanged` : les réglages du moment donnent la même fin de semaine."""
+
+    unchanged: bool
+
+
+class RefreshIn(Schema):
+    signature: str = Field(..., max_length=64)
 
 
 class SeasonRaceOut(Schema):
@@ -472,7 +485,8 @@ class SwapIn(Schema):
 class RaceIn(Schema):
     """
     La fiche d'un dossard. Seuls les champs de sa discipline comptent : distance et D+ en trail
-    et sur route, trois distances en triathlon (vides : celles du format).
+    et sur route, trois distances en triathlon (vides : celles du format), natation (m), course
+    (km), D+ et sections en swimrun.
     """
 
     name: str = Field("", max_length=80)
@@ -485,6 +499,7 @@ class RaceIn(Schema):
     swim_m: int | None = Field(None, gt=0, le=20_000)
     bike_km: float | None = Field(None, gt=0, le=1000)
     run_km: float | None = Field(None, gt=0, le=300)
+    sections: int | None = Field(None, ge=1, le=100)
     goal: str = Field("", max_length=12)
     weight: Race.Weight | Literal[""] = ""
     weekend_minutes: int | None = Field(None, ge=60, le=1800)

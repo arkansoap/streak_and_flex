@@ -30,6 +30,7 @@ GEAR = {
     "board": "Planche",
     "fins": "Palmes",
     "open_water": "Eau libre",
+    "wetsuit": "Combinaison",
     "band": "Élastique",
     "weights": "Charges",
 }

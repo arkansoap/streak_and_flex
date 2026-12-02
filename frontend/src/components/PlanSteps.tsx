@@ -3,7 +3,7 @@
  * page Réglages, qui change ceux d'un plan en cours.
  */
 
-import type { BriefDay, CoreSport, FixedSlot, PlanSettings } from "../api/types";
+import type { BriefDay, CoreSport, FixedSlot, PlanSettings, SlotKind } from "../api/types";
 import { shortTime } from "../lib/dates";
 import { CORE_SPORTS, DAY_NAMES, SPORTS, durationText } from "../lib/training";
 
@@ -36,6 +36,10 @@ export function WeekStep({ settings, patch }: StepProps) {
         Ce jour-là, 15 à 30 min seulement : étirements, renfo doux, mini footing ou natation souple. Les autres jours, donne le temps dont tu disposes : l'app choisit le
         nombre de séances, de 3 à 15 par semaine selon ton volume. 0 min : jour fermé.
       </p>
+      <p className="muted small">
+        Un créneau fixe remplace la séance de son type : « Selon la durée », une course à pied d'1 h 30 ou plus et un vélo de 2 h ou plus sont des sorties longues. Son temps
+        est pris sur celui de son sport, compté dans « Mon niveau ».
+      </p>
       <div className="builder-days">
         {settings.days.map((day, index) => (
           <DayFields key={index} name={DAY_NAMES[index]} day={day} rest={index === settings.rest_day} onChange={(changes) => setDay(index, changes)} />
@@ -48,7 +52,7 @@ export function WeekStep({ settings, patch }: StepProps) {
 function DayFields({ name, day, rest, onChange }: { name: string; day: BriefDay; rest: boolean; onChange: (changes: Partial<BriefDay>) => void }) {
   const setSlot = (index: number, changes: Partial<FixedSlot>) =>
     onChange({ fixed: day.fixed.map((slot, i) => (i === index ? { ...slot, ...changes } : slot)) });
-  const addSlot = () => onChange({ fixed: [...day.fixed, { sport: "swim", label: "", minutes: 60, time: null, hard: false }] });
+  const addSlot = () => onChange({ fixed: [...day.fixed, { sport: "swim", label: "", minutes: 60, time: null, hard: false, kind: "", content: "club" }] });
 
   return (
     <div className="builder-day" role="group" aria-label={name}>
@@ -108,10 +112,34 @@ function DayFields({ name, day, rest, onChange }: { name: string; day: BriefDay;
                 Durée (min)
                 <input type="number" className="input" required min={10} max={600} step={5} value={slot.minutes} onChange={(e) => setSlot(index, { minutes: Number(e.target.value) })} />
               </label>
-              <label className="check">
-                <input type="checkbox" checked={slot.hard} onChange={(e) => setSlot(index, { hard: e.target.checked })} />
-                dure
-              </label>
+              {(slot.sport === "run" || slot.sport === "bike") && (
+                <label className="field">
+                  Type
+                  {/* Une ancienne case « dure » cochée se lit comme « Qualité ». */}
+                  <select
+                    className="input"
+                    value={slot.kind || (slot.hard ? "quality" : "")}
+                    onChange={(e) => {
+                      const kind = e.target.value as SlotKind;
+                      setSlot(index, { kind, hard: kind === "quality" });
+                    }}
+                  >
+                    <option value="">Selon la durée</option>
+                    <option value="easy">Facile</option>
+                    <option value="quality">Qualité</option>
+                    <option value="long">Sortie longue</option>
+                  </select>
+                </label>
+              )}
+              {slot.sport !== "strength" && (
+                <label className="field">
+                  Contenu
+                  <select className="input" value={slot.content} onChange={(e) => setSlot(index, { content: e.target.value as FixedSlot["content"] })}>
+                    <option value="club">Le club décide</option>
+                    <option value="bank">Séance de la banque</option>
+                  </select>
+                </label>
+              )}
               <button type="button" className="btn" onClick={() => onChange({ fixed: day.fixed.filter((_, i) => i !== index) })}>
                 Retirer
               </button>

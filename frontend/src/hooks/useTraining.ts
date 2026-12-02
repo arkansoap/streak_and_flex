@@ -244,6 +244,15 @@ export function usePutSpecial(monday: string) {
   });
 }
 
+/** Aperçu de la fin de semaine recalculée : relu à chaque ouverture, jamais en tâche de fond. */
+export function useRefreshPreview() {
+  return useQuery({ queryKey: trainingKeys.refresh, queryFn: trainingApi.previewRefresh, retry: false, refetchOnWindowFocus: false, staleTime: 0, gcTime: 0 });
+}
+
+export function useApplyRefresh() {
+  return useMutation({ mutationFn: (signature: string) => trainingApi.applyRefresh(signature), onSuccess: useInvalidateTraining() });
+}
+
 export function useDeleteSpecial(monday: string) {
   return useMutation({ mutationFn: () => trainingApi.deleteSpecial(monday), onSuccess: useInvalidateTraining() });
 }

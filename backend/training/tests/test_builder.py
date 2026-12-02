@@ -4,6 +4,7 @@ règle n'est trahie. Les objectifs (2/2/3) se tiennent quand le temps le permet.
 """
 
 import random
+from collections import Counter
 from dataclasses import replace
 from datetime import date, time, timedelta
 
@@ -70,7 +71,7 @@ def lines(weeks):
 
 
 def marks(b):
-    return [Mark(e.date, e.weight, e.main, e.weekend) for e in b.events]
+    return [Mark(e.date, e.weight, e.main, e.weekend, e.kind) for e in b.events]
 
 
 def failed(weeks, b=None):
@@ -374,8 +375,11 @@ def random_brief(rng):
     if rng.random() < 0.4:
         index = rng.choice([i for i in range(7) if i != rest])
         sport = rng.choice([Sport.SWIM, Sport.BIKE, Sport.RUN])
-        slot = FixedSlot(sport, "Club", 60, hard=rng.random() < 0.3)
-        week[index] = Day(150, rng.choice([None, 2]), [slot])
+        length = rng.choice([45, 60, 60, 90, 120, 180])
+        kind = rng.choice(["", "", "easy", "quality", "long"])
+        content = rng.choice(["club", "club", "bank"])
+        slot = FixedSlot(sport, "Club", length, hard=rng.random() < 0.3, kind=kind, content=content)
+        week[index] = Day(max(150, length), rng.choice([None, 2]), [slot])
     count = rng.randint(MIN_WEEKS, 30)
     weights = Race.Weight.values
     goal = None
@@ -1036,3 +1040,206 @@ def test_paces_match_his_known_references():
 def test_triathlon_set():
     assert RaceKind.TRI_M in TRIATHLONS and RaceKind.TRAIL not in TRIATHLONS
     assert RaceKind.TRI_XXL in TRIATHLONS and len(TRIATHLONS) == 7
+
+
+# --- Allure course en phase spécifique ----------------------------------------------------
+
+
+PACE_ZONES = {
+    RaceKind.MARATHON: ("race", "marathon"),
+    RaceKind.HALF: ("race", "half"),
+    RaceKind.RUN10: ("race", "10k"),
+}
+
+
+def pace_minutes(week, b, kind):
+    """Compté ici sur les blocs, sans passer par le constructeur."""
+    refs = b.refs_for(week.goal)
+    return sum(
+        blocks.zone_minutes(s.blocks, s.role, PACE_ZONES[kind], refs)
+        for s in week.sessions
+        if s.blocks and ROLE_SPORT[s.role] == Sport.RUN
+    )
+
+
+def specific_weeks(weeks):
+    return [w for w in weeks if w.phase == Phase.SPECIFIC and not w.light]
+
+
+@pytest.mark.parametrize("kind", [RaceKind.MARATHON, RaceKind.HALF, RaceKind.RUN10])
+def test_every_specific_week_works_at_race_pace(kind):
+    b = brief(main=main(kind))
+    weeks = build(b)
+    assert specific_weeks(weeks)
+    for week in specific_weeks(weeks):
+        assert pace_minutes(week, b, kind) >= 10, week.number
+    assert not failed(weeks, b)
+
+
+def test_race_pace_reaches_its_dose_through_the_specific_phase():
+    """De 20 min la première semaine à 60 la dernière, aux trois quarts au moins."""
+    b = brief()
+    weeks = [w for w in build(b) if w.phase == Phase.SPECIFIC]
+    for index, week in enumerate(weeks):
+        wanted = 20 + 40 * index / (len(weeks) - 1)
+        if not week.light:
+            assert pace_minutes(week, b, RaceKind.MARATHON) >= wanted * 0.75, week.number
+
+
+def test_marathon_long_run_carries_race_pace():
+    b = brief()
+    for week in specific_weeks(build(b)):
+        long = next(s for s in week.sessions if s.role == Role.RUN_LONG)
+        refs = b.refs_for(week.goal)
+        assert blocks.zone_minutes(long.blocks, long.role, ("race", "marathon"), refs) > 0
+
+
+def test_trail_side_race_keeps_quality_at_marathon_pace():
+    """Pendant la préparation d'un gros trail, la sortie longue part en trail, la qualité reste."""
+    b = brief(sides=[side(14, "big", RaceKind.TRAIL)])
+    weeks = build(b)
+    oriented = [w for w in specific_weeks(weeks) if w.monday >= START + timedelta(weeks=8)]
+    assert oriented
+    for week in oriented:
+        quality = [s for s in week.sessions if s.role == Role.RUN_QUALITY]
+        if not quality:
+            continue
+        refs = b.refs_for(week.goal)
+        dose = blocks.zone_minutes(quality[0].blocks, Role.RUN_QUALITY, ("race", "marathon"), refs)
+        long = next((s for s in week.sessions if s.role == Role.RUN_LONG), None)
+        if long and "trail" in long.title.lower():
+            assert dose > 0, week.number
+
+
+def test_descents_are_not_race_pace():
+    entry = next(e for e in catalog.ENTRIES if e.key == "run-ultra-descent")
+    assert blocks.zone_minutes(entry.blocks, entry.role, ("race", "marathon")) == 0
+
+
+# --- Créneaux fixes : type, contenu, volume -------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("slot", "kind"),
+    [
+        (FixedSlot(Sport.RUN, "", 60), "easy"),
+        (FixedSlot(Sport.RUN, "", 120), "long"),
+        (FixedSlot(Sport.RUN, "", 60, hard=True), "quality"),
+        (FixedSlot(Sport.RUN, "", 120, kind="easy"), "easy"),
+        (FixedSlot(Sport.BIKE, "", 180), "long"),
+        (FixedSlot(Sport.BIKE, "", 90), "easy"),
+        (FixedSlot(Sport.SWIM, "", 90, kind="long"), "easy"),
+    ],
+)
+def test_slot_type_is_chosen_or_follows_its_length(slot, kind):
+    assert layout.slot_kind(slot) == kind
+
+
+def ordinary_weeks(weeks):
+    return [w for w in weeks if w.phase in ORDINARY and not w.suspended]
+
+
+def test_a_long_club_run_takes_the_place_of_the_long_run():
+    d = days()
+    d[6] = Day(180, None, [FixedSlot(Sport.RUN, "Course club", 120, time(9))])
+    weeks = build(brief(days=d))
+    assert failed(weeks) == []
+    for week in ordinary_weeks(weeks):
+        longs = [s for s in week.sessions if s.role == Role.RUN_LONG]
+        assert [s.title for s in longs] == ["Course club"], week.number
+
+
+def test_a_long_club_ride_takes_the_place_of_the_long_ride():
+    d = days()
+    d[5] = Day(240, None, [FixedSlot(Sport.BIKE, "Vélo club", 180, time(8))])
+    b = brief(days=d, minutes={Sport.RUN: 200, Sport.BIKE: 240, Sport.SWIM: 90})
+    weeks = build(b)
+    assert failed(weeks, b) == []
+    for week in ordinary_weeks(weeks):
+        longs = [s for s in week.sessions if s.role == Role.BIKE_LONG]
+        assert [s.title for s in longs] == ["Vélo club"], week.number
+
+
+def test_a_slot_can_take_a_session_from_the_bank():
+    d = days()
+    d[1] = Day(
+        75, None, [FixedSlot(Sport.RUN, "Piste", 60, time(19), kind="quality", content="bank")]
+    )
+    weeks = build(brief(days=d))
+    assert failed(weeks) == []
+    week = ordinary_weeks(weeks)[0]
+    track = next(s for s in week.sessions if s.title.startswith("Piste : "))
+    assert track.blocks and track.fixed and track.time == time(19) and track.duration <= 60
+
+
+def test_a_club_slot_says_the_club_decides():
+    d = days()
+    d[1] = Day(75, None, [FixedSlot(Sport.RUN, "Piste", 60, kind="quality")])
+    week = ordinary_weeks(build(brief(days=d)))[0]
+    track = next(s for s in week.sessions if s.title == "Piste")
+    assert "club décide" in track.content and not track.blocks
+
+
+def test_sessions_never_go_below_their_floor():
+    d = days()
+    d[5] = Day(240, None, [FixedSlot(Sport.BIKE, "Vélo club", 180)])
+    weeks = build(brief(days=d, minutes={Sport.RUN: 150, Sport.BIKE: 120, Sport.SWIM: 60}))
+    for week in ordinary_weeks(weeks):
+        for s in week.training:
+            if not s.fixed:
+                assert s.duration >= 20, (week.number, s.title, s.duration)
+
+
+# --- Swimrun ----------------------------------------------------------------------------------
+
+
+def swimrun_brief(**changes):
+    return brief(main=main(RaceKind.SWIMRUN, weeks=20), **changes)
+
+
+def building(weeks):
+    return [w for w in weeks if w.phase in (Phase.BASE, Phase.DEVELOP, Phase.SPECIFIC)]
+
+
+def test_a_swimrun_plan_keeps_every_rule():
+    b = swimrun_brief()
+    weeks = build(b)
+    assert failed(weeks, b) == []
+    assert unmet(weeks, b) == []
+
+
+def test_toward_a_swimrun_the_bike_gives_its_time_to_swimming():
+    b = swimrun_brief()
+    for week in building(build(b)):
+        sports = Counter(s.sport for s in week.training)
+        assert sports[Sport.BIKE] <= 1, week.number
+        if not week.light:
+            assert sports[Sport.SWIM] >= 3, week.number
+
+
+def test_a_swimrun_plan_uses_swimrun_sessions_and_trail_long_runs():
+    b = swimrun_brief()
+    weeks = [w for w in build(b) if w.phase == Phase.SPECIFIC]
+    keys = {s.template_key for w in weeks for s in w.sessions}
+    assert {k for k in keys if k.startswith("swimrun-")}
+    assert "long-trail" in keys
+
+
+def test_a_swimrun_side_race_replaces_a_swim_too():
+    b = brief(sides=[side(6, "light", RaceKind.SWIMRUN, weekday=5)])
+    weeks = build(b)
+    assert failed(weeks, b) == []
+
+
+def test_a_marathon_then_a_swimrun_eleven_weeks_later():
+    marathon = main(RaceKind.MARATHON, weeks=16)
+    later = replace(main(RaceKind.SWIMRUN, weeks=27), main=True)
+    b = brief(main=None, later=[], horizon=34)
+    b = replace(b, main=marathon, later=[later])
+    weeks = extend(b, [], START, START)
+    assert failed(weeks, b) == []
+    goals = [w.goal.kind if w.goal else "" for w in weeks]
+    assert RaceKind.MARATHON in goals and RaceKind.SWIMRUN in goals
+    block = [w for w in weeks if w.goal and w.goal.kind == RaceKind.SWIMRUN]
+    assert any(w.phase == Phase.RACE for w in block)
+    assert any(w.phase == Phase.SPECIFIC for w in block)

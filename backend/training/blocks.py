@@ -61,6 +61,7 @@ ZONES: dict[str, dict[str, Zone]] = {
         "vma": Zone("à 95 % de VMA", "très dur", 2, 0.94),
         "race": Zone("à allure course", "l'allure du jour J", 2),
         "hill": Zone("en côte", "effort soutenu", 2, 1.15),
+        "descent": Zone("en descente", "relâché, pas courts", 1, 0.95),
         "stride": Zone("vite et relâché", "sans forcer", 0, 0.9),
     },
     Sport.BIKE: {
@@ -129,7 +130,7 @@ class References:
     def pace_text(self, sport: str, zone: str) -> str:
         """L'allure si on la connaît, sinon le ressenti."""
         item = ZONES[sport][zone]
-        if sport == Sport.RUN and zone not in ("hill", "stride"):
+        if sport == Sport.RUN and zone not in ("hill", "stride", "descent"):
             if zone == "race" and self.goal and self.race_distance:
                 return f"{format_pace(self.run_pace(zone))}/km"
             if self.run_10k:
@@ -316,6 +317,18 @@ def work_minutes(block: Block, sport: str, refs: References = NO_REFERENCES) -> 
     if block.kind == Kind.EFFORT:
         return once
     return block.sets * block.reps * once
+
+
+def zone_minutes(
+    blocks: list[Block], role: str, zones: tuple[str, ...], refs: References = NO_REFERENCES
+) -> float:
+    """Minutes d'effort de course à pied dans ces intensités. Les blocs sont déjà figés."""
+    sport = ROLE_SPORT[role]
+    return sum(
+        work_minutes(b, sport, refs)
+        for b in blocks
+        if b.zone in zones and (b.sport or sport) == Sport.RUN and b.kind != Kind.TEXT
+    )
 
 
 def block_minutes(block: Block, sport: str, refs: References = NO_REFERENCES) -> float:

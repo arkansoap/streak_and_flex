@@ -39,18 +39,42 @@ export function PlanSettingsPage() {
 function Form({ planId, initial }: { planId: number; initial: PlanSettings }) {
   const navigate = useNavigate();
   const [settings, setSettings] = useState(initial);
+  // Les avertissements du serveur : ceux des réglages enregistrés, puis ceux du dernier envoi.
+  const [notes, setNotes] = useState(initial.notes ?? []);
+  const [saved, setSaved] = useState(false);
   const save = useSaveSettings(planId);
   const patch = (changes: Partial<PlanSettings>) => setSettings((prev) => ({ ...prev, ...changes }));
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    save.mutate(settings, { onSuccess: () => navigate(BACK) });
+    save.mutate(settings, {
+      // Avec un avertissement, on reste sur la page pour le lire ; sans, retour à la saison.
+      onSuccess: (result) => {
+        const next = result.notes ?? [];
+        if (next.length === 0) return navigate(BACK);
+        setNotes(next);
+        setSaved(true);
+      },
+    });
   }
 
   return (
     <form className="form builder" onSubmit={submit}>
       <h1>Réglages du plan</h1>
       <p className="muted small">Ils s'appliquent aux semaines pas encore détaillées. Pour les autres, l'app te proposera la mise à jour : rien ne change sans ton accord.</p>
+      {saved && (
+        <p className="notice notice-good small" role="status">
+          Réglages enregistrés.{" "}
+          <Link to={BACK} className="link">
+            Retour à la saison
+          </Link>
+        </p>
+      )}
+      {notes.map((note) => (
+        <p key={note} className="notice notice-warning small">
+          {note}
+        </p>
+      ))}
       <WeekStep settings={settings} patch={patch} />
       <LevelStep settings={settings} patch={patch} />
       <WishStep settings={settings} patch={patch} />

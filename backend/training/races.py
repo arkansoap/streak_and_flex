@@ -2,8 +2,9 @@
 Dossards : les courses où Thibault est inscrit, ou qu'il envisage.
 
 Le poids d'un dossard (léger à très gros) se déduit de sa distance et de son dénivelé, et dit ce
-qu'il demande à l'entraînement avant et après. Il se corrige à la main. Deux dossards principaux
-sont espacés de 24 semaines ; tout le reste est signalé, jamais bloqué.
+qu'il demande à l'entraînement avant et après. Il se corrige à la main. Entre deux dossards
+principaux, il faut au moins la récupération du premier et huit semaines de préparation ; sous 24
+semaines, c'est signalé. Tout le reste est signalé, jamais bloqué.
 """
 
 from __future__ import annotations
@@ -20,6 +21,8 @@ MAIN_PREP_WEEKS = 8
 ULTRA_KM = 100
 ULTRA_EFFORT = 115
 MARATHON = 42.195
+# Swimrun : un kilomètre de nage compte comme quatre de course, à peu près le même temps.
+SWIM_KM_EFFORT = 4
 
 Discipline, Status, Weight, Form = Race.Discipline, Race.Status, Race.Weight, Race.Form
 
@@ -92,7 +95,10 @@ FORMS = {
     Discipline.ROAD: [*ROAD_KM, Form.OTHER],
     Discipline.TRAIL: [Form.TRAIL],
     Discipline.TRI: list(TRI_DISTANCES),
+    Discipline.SWIMRUN: [Form.SWIMRUN],
 }
+# Une discipline à un seul format : il est choisi d'office.
+SINGLE_FORM = {Discipline.TRAIL: Form.TRAIL, Discipline.SWIMRUN: Form.SWIMRUN}
 
 
 # --- Poids ----------------------------------------------------------------------------
@@ -102,6 +108,8 @@ def kind_of(race: Race) -> str:
     """Le type de course que connaissent le constructeur et la banque."""
     if race.discipline == Discipline.TRAIL:
         return RaceKind.ULTRA if is_ultra(race) else RaceKind.TRAIL
+    if race.discipline == Discipline.SWIMRUN:
+        return RaceKind.SWIMRUN
     if race.form != Form.OTHER:
         return RaceKind(race.form)
     if race.distance_km <= 15:
@@ -112,10 +120,16 @@ def kind_of(race: Race) -> str:
 
 
 def km_effort(race: Race) -> float | None:
-    """Distance plus un kilomètre par 100 m de D+. Vide pour un triathlon."""
+    """
+    Distance plus un kilomètre par 100 m de D+ ; en swimrun, la nage compte quatre fois. Vide
+    pour un triathlon.
+    """
     if race.discipline == Discipline.TRI:
         return None
-    return race.distance_km + (race.elevation or 0) / 100
+    climb = (race.elevation or 0) / 100
+    if race.discipline == Discipline.SWIMRUN:
+        return race.run_km + race.swim_m / 1000 * SWIM_KM_EFFORT + climb
+    return race.distance_km + climb
 
 
 def is_ultra(race: Race) -> bool:
@@ -132,6 +146,12 @@ def auto_weight(race: Race) -> str:
     if race.discipline == Discipline.TRI:
         return TRI_WEIGHTS[race.form]
     effort = km_effort(race)
+    if race.discipline == Discipline.SWIMRUN:
+        if effort >= 75:
+            return Weight.HUGE
+        if effort >= 42:
+            return Weight.BIG
+        return Weight.LIGHT if effort <= 15 else Weight.MEDIUM
     if is_ultra(race) or (race.discipline == Discipline.ROAD and race.distance_km >= 75):
         return Weight.HUGE
     if effort >= 75 or race.distance_km >= 42:
@@ -148,7 +168,8 @@ def profile_of(race: Race) -> Profile:
 
 
 def is_incomplete(race: Race) -> bool:
-    return race.discipline == Discipline.TRAIL and race.elevation is None
+    climbs = race.discipline in (Discipline.TRAIL, Discipline.SWIMRUN)
+    return climbs and race.elevation is None
 
 
 # --- Texte ----------------------------------------------------------------------------
@@ -172,6 +193,9 @@ def span_text(days: int) -> str:
 def shape(race: Race) -> str:
     """« Trail 85 km, 5 000 m D+ », « Triathlon M », « Marathon »."""
     climb = f", {number(race.elevation)} m D+" if race.elevation else ""
+    if race.discipline == Discipline.SWIMRUN:
+        swim = number(race.swim_m / 1000)
+        return f"Swimrun {swim} km de nage, {number(race.run_km)} km de course{climb}"
     if race.discipline == Discipline.TRAIL:
         kind = "Ultra-trail" if is_ultra(race) else "Trail"
         return f"{kind} {number(race.distance_km)} km{climb}"
@@ -193,6 +217,18 @@ def reason(race: Race) -> str:
     """D'où vient le poids déduit."""
     if race.discipline == Discipline.TRI:
         return f"{number(race.swim_m)} m, {number(race.bike_km)} km, {number(race.run_km)} km"
+    if race.discipline == Discipline.SWIMRUN:
+        swim = number(race.swim_m / 1000)
+        climb = (
+            f" + {number(race.elevation)} m D+"
+            if race.elevation
+            else (", D+ à préciser" if race.elevation is None else "")
+        )
+        effort = number(round(km_effort(race), 1))
+        return (
+            f"{swim} km de nage × {SWIM_KM_EFFORT} + {number(race.run_km)} km de course"
+            f"{climb} = {effort} km-effort"
+        )
     distance = f"{number(race.distance_km)} km"
     if race.elevation is None and race.discipline == Discipline.TRAIL:
         return f"{distance}, D+ à préciser : poids estimé sur la distance seule"
@@ -265,12 +301,19 @@ def build(data: dict, race: Race | None = None) -> Race:
     race.status = data["status"]
     race.discipline = data["discipline"]
     race.weight = data["weight"]
-    race.form = Form.TRAIL if race.discipline == Discipline.TRAIL else data["form"]
+    race.form = SINGLE_FORM.get(race.discipline, data["form"])
     if race.form not in FORMS[race.discipline]:
         raise RaceError("Choisis le format de la course.")
     race.elevation = data["elevation"]
-    race.distance_km = race.swim_m = race.bike_km = race.run_km = None
-    if race.discipline == Discipline.TRI:
+    race.distance_km = race.swim_m = race.bike_km = race.run_km = race.sections = None
+    if race.discipline == Discipline.SWIMRUN:
+        race.swim_m, race.run_km = data["swim_m"], data["run_km"]
+        if not race.swim_m or not race.run_km:
+            raise RaceError("Donne la natation totale (m) et la course totale (km) du swimrun.")
+        race.sections = data.get("sections")
+        if is_incomplete(race) and race.status != Status.MAYBE:
+            raise RaceError("Donne le D+ du swimrun (0 s'il est plat) : son poids en dépend.")
+    elif race.discipline == Discipline.TRI:
         swim, bike, run = TRI_DISTANCES[race.form]
         race.swim_m = data["swim_m"] or swim
         race.bike_km = data["bike_km"] or bike
@@ -301,17 +344,30 @@ def same_day(race: Race, others: list[Race]) -> str:
     return ""
 
 
+def least_main_gap(first: Race) -> int:
+    """Semaines au moins après un principal avant le suivant : sa récupération, puis huit."""
+    return -(-profile_of(first).recover_days // 7) + MAIN_PREP_WEEKS
+
+
 def main_conflict(race: Race, others: list[Race]) -> str:
-    """Le principal trop proche d'un autre ; vide si le dossard peut être principal."""
+    """
+    Le principal trop proche d'un autre ; vide si le dossard peut être principal. Il faut la
+    récupération du premier puis huit semaines de préparation ; un écart plus court que 24
+    semaines est permis, et signalé par les alertes.
+    """
     if race.status != Status.MAIN:
         return ""
     mains = [o for o in others if o.status == Status.MAIN]
     for other in sorted(mains, key=lambda o: abs((o.date - race.date).days)):
+        first = min(race, other, key=lambda r: r.date)
         days = abs((other.date - race.date).days)
-        if days < MAIN_GAP_WEEKS * 7:
+        least = least_main_gap(first)
+        if days < least * 7:
             return (
-                f"{quoted(other)}, le {day_text(other.date)}, est déjà principal : il faut "
-                f"{MAIN_GAP_WEEKS} semaines entre deux principaux, il y en a {days // 7}."
+                f"{quoted(other)}, le {day_text(other.date)}, est déjà principal : après "
+                f"{quoted(first)}, il faut {least} semaines (récupération puis "
+                f"{MAIN_PREP_WEEKS} de préparation) avant un autre principal, il y en a "
+                f"{days // 7}."
             )
     return ""
 
@@ -344,6 +400,14 @@ def _pair_alert(first: Race, second: Race) -> str:
             f"{quoted(second)} : après {before.recover_days // 7} semaines de récupération, "
             f"{rest} pour le préparer. Si c'est ton vrai objectif, passe-le en principal et "
             f"{quoted(second)} en secondaire."
+        )
+    if main and first.status == Status.MAIN and weeks < MAIN_GAP_WEEKS:
+        left = (second.date - recovered).days
+        return (
+            f"Deux principaux à {span_text(round(weeks * 7))} : après la récupération de "
+            f"{quoted(first)} (jusqu'au {day_text(recovered)}), il reste {span_text(left)} pour "
+            f"préparer {quoted(second)}, affûtage compris. Un bloc court : la base vient de "
+            f"{quoted(first)}."
         )
     taper = second.date - timedelta(days=after.taper_days)
     prep_weeks = max(after.prep_weeks, MAIN_PREP_WEEKS) if main else after.prep_weeks
@@ -402,7 +466,7 @@ def describe(race: Race, notes: list[str], ref_day: date | None = None) -> dict:
     profile = profile_of(race)
     fields = (
         "name date discipline status form distance_km elevation swim_m bike_km run_km "
-        "weekend_minutes note"
+        "sections weekend_minutes note"
     )
     return {name: getattr(race, name) for name in fields.split()} | {
         "id": race.pk,

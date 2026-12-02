@@ -56,7 +56,9 @@ class Draft:
     item: builder.DraftWeek
 
 
-def _check(plan: Plan, monday: date, out: dict, minutes: list | None) -> None:
+def _check(
+    plan: Plan, monday: date, out: dict, minutes: list | None, refresh: bool = False
+) -> None:
     if not plan.continuous:
         raise TrainingError("Passe d'abord ce plan en plan continu.")
     if monday.weekday() != 0:
@@ -66,7 +68,7 @@ def _check(plan: Plan, monday: date, out: dict, minutes: list | None) -> None:
         raise TrainingError("Cette semaine est passée, ou d'avant le plan.")
     if monday > first + timedelta(weeks=services.SEASON_WEEKS - 1):
         raise TrainingError("Cette semaine est trop loin : un an au plus.")
-    if not any(out.values()) and minutes is None:
+    if not refresh and not any(out.values()) and minutes is None:
         raise TrainingError("Dis ce qui manque cette semaine : un sport, ou du temps.")
 
 
@@ -93,9 +95,16 @@ def _first_day(monday: date) -> int:
     return max(0, (services.today() - monday).days)
 
 
-def draft(plan: Plan, monday: date, out: dict, minutes: list | None, drop: list[int]) -> Draft:
+def draft(
+    plan: Plan,
+    monday: date,
+    out: dict,
+    minutes: list | None,
+    drop: list[int],
+    refresh: bool = False,
+) -> Draft:
     """Ce que deviendrait la semaine, qui ne porte pas déjà d'exception. N'écrit rien."""
-    _check(plan, monday, out, minutes)
+    _check(plan, monday, out, minutes, refresh)
     week = plan.weeks.filter(monday=monday).prefetch_related("sessions").first()
     if week is None:
         return _draft_projected(plan, monday, out, minutes)
@@ -327,6 +336,62 @@ def _give_back(plan: Plan, row: SpecialWeek) -> None:
         setattr(week, name, value)
     week.save()
     _fill_days(plan, row.monday)
+
+
+# --- Recalculer la fin de la semaine en cours ----------------------------------------------
+
+
+def _refresh_draft(plan: Plan) -> Draft:
+    monday = builder.monday_of(services.today())
+    if not plan.weeks.filter(monday=monday).exists():
+        raise TrainingError("Pas de semaine détaillée en cours.")
+    if find(plan, monday):
+        raise TrainingError(
+            "Cette semaine est à part : refais-la depuis « Semaine à part », ou rends la semaine "
+            "d'origine d'abord."
+        )
+    result = draft(plan, monday, {}, None, [], refresh=True)
+    # La semaine ne devient pas « à part » : son en-tête reste celui d'origine.
+    result.proposed.focus = result.current.focus
+    result.proposed.phase, result.proposed.light = result.current.phase, result.current.light
+    return result
+
+
+def unchanged(result: Draft) -> bool:
+    """Les jours qui restent seraient les mêmes : rien à proposer."""
+
+    def rows(sessions):
+        return sorted(
+            (s.date, s.role, s.title, s.duration, s.hard)
+            for s in sessions
+            if s.role not in builder.NOT_TRAINING
+        )
+
+    today = services.today()
+    before = [s for s in result.removed if s.date >= today]
+    return rows(before) == rows(result.fresh)
+
+
+def refresh_preview(plan: Plan) -> Draft:
+    """
+    La fin de la semaine en cours refaite avec les réglages du moment : un créneau fixe ajouté,
+    du temps en plus ou en moins. Comme une semaine à part sans rien qui manque : le passé et les
+    séances à soi restent, la sortie longue et la qualité prévues ne grandissent pas. N'écrit rien.
+    """
+    return _refresh_draft(plan)
+
+
+@transaction.atomic
+def refresh_apply(plan: Plan, signature: str) -> None:
+    """Écrit la fin de semaine que l'aperçu a montrée. La semaine ne devient pas « à part »."""
+    Plan.objects.select_for_update().get(pk=plan.pk)
+    result = _refresh_draft(plan)
+    if result.signature != signature:
+        raise TrainingError("La semaine a changé entre-temps : regarde l'aperçu à nouveau.")
+    Session.objects.filter(pk__in=[s.pk for s in result.removed]).delete()
+    week = plan.weeks.get(monday=builder.monday_of(services.today()))
+    Session.objects.bulk_create(services.from_draft(week, s) for s in result.fresh)
+    _fill_days(plan, week.monday)
 
 
 def _fill_days(plan: Plan, monday: date) -> None:

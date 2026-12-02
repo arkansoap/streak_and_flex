@@ -211,10 +211,22 @@ def test_settings_keep_fixed_slots_and_their_time(plan, clock):
     slot = {"sport": "swim", "label": "Club", "minutes": 60, "time": "19:30:00", "hard": False}
     settings["days"][2]["fixed"] = [slot]
     assert client.put(url, json=settings).status_code == 200
-    assert client.get(url).json()["days"][2]["fixed"] == [slot]
+    assert client.get(url).json()["days"][2]["fixed"] == [slot | {"kind": "", "content": "club"}]
     clock["day"] += timedelta(weeks=1)
     club = [s for s in current()["weeks"][8]["sessions"] if s["title"] == "Club"]
     assert len(club) == 1 and club[0]["time"] == "19:30:00"
+
+
+def test_settings_warn_when_slots_exceed_the_declared_volume(plan):
+    url = f"/training/plans/{plan.id}/settings"
+    settings = client.get(url).json()
+    assert settings["notes"] == []
+    settings["minutes"]["bike"] = 120
+    slot = {"sport": "bike", "label": "Club", "minutes": 180, "time": None, "kind": "long"}
+    settings["days"][5]["minutes"] = max(settings["days"][5]["minutes"], 180)
+    settings["days"][5]["fixed"] = [slot]
+    notes = client.put(url, json=settings).json()["notes"]
+    assert len(notes) == 1 and "vélo" in notes[0] and "3 h 00" in notes[0]
 
 
 @pytest.mark.parametrize(

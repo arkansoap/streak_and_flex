@@ -12,7 +12,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import time
 
-from .models import ROLE_SPORT, TRIATHLONS, Role, Sport
+from .models import ROLE_SPORT, TRIATHLONS, RaceKind, Role, Sport
 
 MIN_SESSIONS, MAX_SESSIONS = 3, 15
 MAX_A_DAY = 4
@@ -56,11 +56,19 @@ PREFERENCES = {
 
 @dataclass(frozen=True)
 class FixedSlot:
+    """
+    Un créneau imposé par l'emploi du temps. `kind` : `easy`, `quality` ou `long` ; vide, il se
+    déduit (`hard` vaut qualité, sinon la durée décide). `content` : `club` (le club décide) ou
+    `bank` (une séance de la banque, choisie par le plan).
+    """
+
     sport: str
     label: str
     minutes: int
     time: time | None = None
     hard: bool = False
+    kind: str = ""
+    content: str = "club"
 
 
 @dataclass
@@ -156,7 +164,9 @@ def week_items(
     allégée ou d'affûtage, sans course à pied ajoutée.
     """
     swim, bike, run = (EASY_ROLE[s] for s in (Sport.SWIM, Sport.BIKE, Sport.RUN))
-    if easy_only:
+    if easy_only and kind == RaceKind.SWIMRUN:
+        core = [Item(r) for r in (swim, run, run, swim, bike, run, swim)]
+    elif easy_only:
         core = [Item(r) for r in (swim, bike, run, run, swim, bike, run)]
     elif kind in TRIATHLONS:
         core = [
@@ -167,6 +177,18 @@ def week_items(
             Item(bike),
             Item(swim),
             *[Item(run)] * max(0, runs - 2),
+        ]
+    elif kind == RaceKind.SWIMRUN:
+        # Course et natation mènent ; le vélo garde une sortie souple, en dernier.
+        core = [
+            Item(Role.RUN_LONG, hard=True),
+            Item(swim),
+            Item(Role.RUN_QUALITY, hard=True),
+            Item(swim),
+            *[Item(run)] * min(2, max(0, runs - 2)),
+            Item(swim),
+            *[Item(run)] * max(0, runs - 4),
+            Item(bike),
         ]
     else:
         other = [Item(Role.BIKE_LONG), Item(swim)]
@@ -186,6 +208,8 @@ def week_items(
     total = Counter(i.sport for i in items)
     small = Counter(i.sport for i in items if i.role in EASY_ROLE.values())
     lead = set(IDEAL_MINUTES) if kind in TRIATHLONS else {Sport.RUN}
+    if kind == RaceKind.SWIMRUN:
+        lead = {Sport.RUN, Sport.SWIM}
 
     most_runs = runs if no_more_runs else 9 if double else 6
 
@@ -255,14 +279,44 @@ def _rest_of(frame: Frame, placed: list[Placed]) -> int:
     return next((d for d in options if d not in used), options[0])
 
 
+# Dès cette durée, un créneau sans type est une sortie longue.
+LONG_SLOT_MINUTES = {Sport.RUN: 90, Sport.BIKE: 120}
+SLOT_ROLES = {
+    Sport.RUN: {"easy": Role.RUN_EASY, "quality": Role.RUN_QUALITY, "long": Role.RUN_LONG},
+    Sport.BIKE: {"easy": Role.BIKE_EASY, "quality": Role.BIKE_QUALITY, "long": Role.BIKE_LONG},
+}
+HARD_SLOT_ROLES = (Role.RUN_QUALITY, Role.BIKE_QUALITY, Role.RUN_LONG)
+
+
+def slot_kind(slot: FixedSlot) -> str:
+    """Le type du créneau : celui choisi, sinon déduit. Natation et renfo restent faciles."""
+    if slot.sport not in SLOT_ROLES:
+        return "easy"
+    if slot.kind:
+        return slot.kind
+    if slot.hard:
+        return "quality"
+    return "long" if slot.minutes >= LONG_SLOT_MINUTES[slot.sport] else "easy"
+
+
+def slot_role(slot: FixedSlot) -> str:
+    if slot.sport == Sport.SWIM:
+        return Role.SWIM
+    if slot.sport == Sport.STRENGTH:
+        return Role.STRENGTH
+    return SLOT_ROLES[slot.sport][slot_kind(slot)]
+
+
+def slot_hard(slot: FixedSlot) -> bool:
+    """Un créneau qui compte comme un jour dur : qualité, ou sortie longue à pied."""
+    return slot_role(slot) in HARD_SLOT_ROLES
+
+
 def fixed_placed(frame: Frame) -> list[Placed]:
-    """Les créneaux fixes qui ont lieu. Un créneau dur un jour calme est pris en souplesse."""
-    roles = {
-        Sport.RUN: Role.RUN_EASY,
-        Sport.BIKE: Role.BIKE_EASY,
-        Sport.SWIM: Role.SWIM,
-        Sport.STRENGTH: Role.STRENGTH,
-    }
+    """
+    Les créneaux fixes qui ont lieu, chacun à la place de la séance de son type. Un créneau dur
+    un jour calme est pris en souplesse.
+    """
     found = list(frame.kept)
     mine = {(p.item.sport, p.day) for p in frame.kept}
     for index, day in enumerate(frame.days):
@@ -275,8 +329,8 @@ def fixed_placed(frame: Frame) -> list[Placed]:
                 continue
             if slot.minutes > day.minutes:
                 continue
-            hard = slot.hard and index not in frame.calm
-            role = Role.RUN_QUALITY if slot.sport == Sport.RUN and slot.hard else roles[slot.sport]
+            hard = slot_hard(slot) and index not in frame.calm
+            role = slot_role(slot)
             found.append(Placed(Item(role, hard), index, slot))
     return found
 

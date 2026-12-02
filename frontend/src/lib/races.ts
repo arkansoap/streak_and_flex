@@ -7,6 +7,7 @@ export const DISCIPLINES = [
   { value: "road", label: "Route", emoji: "🏃" },
   { value: "trail", label: "Trail", emoji: "⛰️" },
   { value: "tri", label: "Triathlon", emoji: "🏊" },
+  { value: "swimrun", label: "Swimrun", emoji: "🌊" },
 ] as const satisfies readonly { value: RaceDiscipline; label: string; emoji: string }[];
 
 export const STATUSES = [
@@ -41,6 +42,7 @@ export const EMPTY_RACE: RaceInput = {
   swim_m: null,
   bike_km: null,
   run_km: null,
+  sections: null,
   goal: "",
   weight: "",
   weekend_minutes: null,
@@ -49,8 +51,8 @@ export const EMPTY_RACE: RaceInput = {
 
 /** Un dossard lu porte plus de champs que la fiche : on ne garde que ceux qu'elle envoie. */
 export function toRaceInput(race: Race): RaceInput {
-  const { name, date, discipline, status, form, distance_km, elevation, swim_m, bike_km, run_km, goal, weight, weekend_minutes, note } = race;
-  return { name, date, discipline, status, form, distance_km, elevation, swim_m, bike_km, run_km, goal, weight, weekend_minutes, note };
+  const { name, date, discipline, status, form, distance_km, elevation, swim_m, bike_km, run_km, sections, goal, weight, weekend_minutes, note } = race;
+  return { name, date, discipline, status, form, distance_km, elevation, swim_m, bike_km, run_km, sections, goal, weight, weekend_minutes, note };
 }
 
 /** Changer de discipline ou de format : les distances repartent de celles du format choisi. */
@@ -70,6 +72,7 @@ export function withForm(input: RaceInput, form: RaceForm): RaceInput {
 export function isReady(input: RaceInput): boolean {
   if (!input.date || !input.form) return false;
   if (input.discipline === "tri") return true;
+  if (input.discipline === "swimrun") return Boolean(input.swim_m && input.run_km) && (input.status === "maybe" || input.elevation !== null);
   if (!input.distance_km) return false;
   return input.discipline === "road" || input.status === "maybe" || input.elevation !== null;
 }

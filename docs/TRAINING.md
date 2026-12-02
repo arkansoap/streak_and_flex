@@ -73,6 +73,16 @@ semaine ou certains jours. L'aperçu montre avant et après ; rien n'est écrit 
   redescendre le plan, et l'objectif par sport ignore les sports absents. Rien ne se rattrape ensuite ;
   la progression reprend où elle en était, une marche sautée au plus.
 
+### Recalculer la fin de semaine
+
+Après un changement de réglages (un créneau fixe ajouté, du temps en plus ou en moins), le bouton de
+la semaine en cours refait les jours qui restent avec les réglages du moment (`special.refresh_*`).
+L'aperçu montre avant et après, ou dit qu'il n'y a rien à changer ; rien n'est écrit avant
+« Appliquer », et rien si la semaine a changé depuis l'aperçu. Comme une semaine à part sans rien
+qui manque : le passé et les séances validées ou retouchées restent, la sortie longue et la qualité
+prévues ne grandissent pas. La semaine ne devient pas « à part ». Les semaines suivantes, elles,
+reçoivent des propositions.
+
 Un plan d'avant, avec une date de fin, reste lisible et se convertit depuis la Saison : soit les
 nouvelles règles dès le lundi suivant, soit les huit semaines prévues sont gardées. Le passé, la semaine
 en cours et toute semaine où une séance est validée ou retouchée ne changent pas.
@@ -85,7 +95,7 @@ un plan est en cours, l'assistant sert à simuler : il montre l'aperçu et ne cr
 | Étape | Ce qu'on donne |
 |---|---|
 | Dossards | Lundi de départ. Les dossards comptent d'office ; les envisagés seulement dans l'aperçu, si on coche la case |
-| Semaine | Jour de récupération ; par jour : temps disponible, nombre de séances au plus (facultatif), créneaux fixes (club). Les streaks hebdomadaires planifiés sont rappelés |
+| Semaine | Jour de récupération ; par jour : temps disponible, nombre de séances au plus (facultatif), créneaux fixes (club : sport, nom, heure, durée, type, contenu). Les streaks hebdomadaires planifiés sont rappelés |
 | Niveau | Volume actuel par sport ; chrono récent sur 10 km, d'où viennent les allures |
 | Envies | Sport à renforcer, courses à pied d'une semaine de base (5 par défaut), renfo, sorties longues en trail une semaine sur deux ; streak coché, contrat servi |
 
@@ -97,13 +107,17 @@ identiques. L'aperçu va jusqu'à la dernière course principale des douze mois,
 | Règle | Détail |
 |---|---|
 | Nombre de séances | De 3 à 15, selon le volume de la semaine (tableau plus bas). Deux de plus par semaine au maximum. Jamais de limite par jour, sauf celle qu'on fixe |
-| 2 natations, 2 vélos, 5 courses à pied | Un objectif : tenu dès que le volume et le temps le permettent, signalé sinon. Cinq est un réglage (3 à 6) ; une de moins les semaines allégées et à l'affûtage, sans descendre sous trois. Suspendu la semaine de la course principale, pendant sa récupération, et autour des gros et très gros dossards |
-| Part de la course à pied | 60 % du temps au moins, hors triathlon : prise sur ce que le vélo et la natation ont au-delà de leur minimum. Le total ne change pas |
+| 2 natations, 2 vélos, 5 courses à pied | Un objectif : tenu dès que le volume et le temps le permettent, signalé sinon. Cinq est un réglage (3 à 6) ; une de moins les semaines allégées et à l'affûtage, sans descendre sous trois. Suspendu la semaine de la course principale, pendant sa récupération, et autour des gros et très gros dossards. Vers un swimrun principal, le vélo n'est plus un objectif |
+| Part de la course à pied | 60 % du temps au moins (50 % vers un swimrun), hors triathlon : prise sur ce que le vélo et la natation ont au-delà de leur minimum. Le total ne change pas |
+| Vers un swimrun | Course à pied et natation mènent ; le vélo garde une sortie souple de 45 min au plus, le reste de son temps passe à la natation. Sortie longue en trail, côtes, nage longue en pull et plaquettes, eau libre, enchaînements nage et course |
+| Allure course | En phase spécifique d'un 10 km, d'un semi, d'un marathon ou d'un ultra sur route, une séance au moins par semaine (hors semaine allégée) travaille l'allure course : de 20 à 60 min du début à la fin de la phase pour un marathon (15 à 40 pour un semi, 10 à 25 pour un 10 km), aux trois quarts au moins. Pour un marathon, la sortie longue la porte ; quand elle part en trail (dossard secondaire, case trail), la qualité la prend et reste tournée vers le marathon. L'allure marathon prédite compte avec l'allure visée ; les descentes ne comptent pas |
+| Créneaux fixes | Un créneau remplace la séance de son type : facile, qualité ou sortie longue, choisi ou déduit de la durée (sortie longue dès 1 h 30 à pied, 2 h à vélo ; l'ancienne case « dure » vaut qualité). Une natation et un renfo restent faciles. Contenu : « le club décide », ou une séance de la banque de son type, à sa durée. Son temps est pris sur celui de son sport ; si les créneaux d'un sport dépassent son volume déclaré, les réglages et l'aperçu le disent. Pas de week-end choc une semaine qui a une sortie longue en créneau |
 | Séances dures | Jamais deux le même jour, jamais deux jours de suite, ni la veille ou le lendemain d'une course, trois jours durs au plus. Un créneau fixe dur collé à une course est pris en souplesse |
 | Même jour | Deux sports différents ; deux courses à pied seulement les semaines de 10 h et plus |
 | Récupération | Un jour par semaine au moins. Tout jour sans séance en reçoit une, de 15 à 30 min |
 | Charge | +10 % au plus par rapport à la plus grosse semaine déjà faite, la première semaine par rapport au volume actuel ; le renfo n'entre pas dans la charge ; une semaine allégée sur quatre, sauf juste avant l'affûtage, et jamais deux de suite |
-| Sortie longue | Marathon et plus : 10 min de plus par semaine de charge, jusqu'à 2 h 30 (4 h en trail, 6 h en ultra), 58 % de la course à pied au plus, et là où la journée le permet |
+| Sortie longue | Marathon et plus : 10 min de plus par semaine de charge, jusqu'à 2 h 30 (3 h en swimrun, 4 h en trail, 6 h en ultra), 58 % de la course à pied au plus, et là où la journée le permet |
+| Durées minimales | Sortie longue 45 min, qualité 40, footing 25, vélo long 60, vélo 30 à 40, natation 30, renfo 20. Pour tenir la charge : les séances faciles raccourcissent jusqu'à leur minimum, puis un vélo ou une natation facile est retiré (un footing seulement au-delà des courses à pied voulues, jamais la seule séance d'un sport), puis la sortie longue et la qualité raccourcissent jusqu'à leur minimum, et en dernier recours une séance descend aux trois quarts de son minimum, 20 min au moins |
 | Phases | Base, développement, spécifique, affûtage, en remontant depuis la course principale |
 | Semaine de course | Trois rappels courts (cinq en triathlon), rien d'autre |
 | Envies | Passent après l'essentiel ; l'aperçu dit ce qui n'a pas tenu. Le renfo demandé garde sa place dans une semaine pleine |
@@ -133,7 +147,7 @@ volume sont refusées.
 - La récupération après une course principale suit les mêmes chiffres.
 - La récupération passe avant l'affûtage du principal, qui passe avant la préparation d'un secondaire.
 - Reprise après un gros ou un très gros : la première semaine reste sous 90 % de la plus grosse.
-- Un triathlon remplace aussi le vélo long et une natation de sa semaine.
+- Un triathlon remplace aussi le vélo long et une natation de sa semaine ; un swimrun, une natation.
 - **Week-ends chocs** (samedi et dimanche longs, le second facile) : un pour un gros dossard, trois pour
   un très gros, si un maximum d'heures y est fixé. Deux semaines entre deux, le dernier trois semaines
   avant la course, une semaine allégée après chacun. Le premier jour ne dépasse ni 1,5 fois la plus
@@ -157,23 +171,29 @@ Les courses prévues ou envisagées (`training/races.py`). Le plan les suit dans
 | Route | 10 km, semi, marathon ou distance libre ; D+ facultatif |
 | Trail | Distance et D+ (0 si plat) ; le D+ peut manquer sur un dossard envisagé, le poids est alors estimé sur la distance |
 | Triathlon | XS, S, M, half, L, XL ou XXL : les trois distances se remplissent et se corrigent ; D+ vélo facultatif |
+| Swimrun | Natation totale (m), course totale (km), D+ (0 si plat ; peut manquer sur un envisagé), nombre de sections pour information |
 
 Formats de triathlon : distances fédérales, sauf le half (1 900 m, 90 km, 21,1 km), absent de leur
 liste. Un triathlon type Ironman est le XXL.
 
-**Poids**, déduit et modifiable. Km-effort = distance + D+ / 100. Ultra-trail : plus de 100 km, ou au
-moins 115 km-effort.
+**Poids**, déduit et modifiable. Km-effort = distance + D+ / 100 ; en swimrun, course + 4 × natation
+(km) + D+ / 100, un kilomètre de nage prenant à peu près le temps de quatre de course (estimation
+générale, sans source). Ultra-trail : plus de 100 km, ou au moins 115 km-effort. Un swimrun suit les
+seuils de km-effort du tableau, sans la règle des 42 km.
 
 | Poids | Courses | Préparation | Avant | Après (total) |
 |---|---|---|---|---|
 | Léger | Jusqu'à 15 km-effort ; triathlon XS, S | aucune | 1 jour | 1 jour |
 | Moyen | Au-dessus ; triathlon M | 3 semaines | 4 jours | 7 jours |
 | Gros | Dès 75 km-effort ou 42 km ; half, L, XL | 6 semaines | 14 jours | 21 jours |
-| Très gros | Ultra-trail ; 75 km ou plus sur route ; XXL | 12 semaines | 14 jours | 35 jours |
+| Très gros | Ultra-trail ; 75 km ou plus sur route ; swimrun dès 75 km-effort ; XXL | 12 semaines | 14 jours | 35 jours |
 
 **Statut** : principal, secondaire ou envisagé.
 
-- Deux principaux à moins de 24 semaines sont refusés ; la fiche propose le secondaire.
+- Entre deux principaux, il faut au moins la récupération du premier (en semaines entières) puis 8
+  semaines : 11 semaines après un gros, 13 après un très gros. Plus près, c'est refusé et la fiche
+  propose le secondaire. Sous 24 semaines, c'est signalé : le second bloc est court et sa base vient
+  du premier. Le plan enchaîne les deux blocs.
 - Deux dossards fermes le même jour sont refusés.
 - Signalé sans bloquer : une récupération qui recouvre la course, l'allègement ou la préparation
   d'un autre dossard (la récupération passe avant) ; un très gros dossard secondaire à moins de 12
@@ -240,7 +260,8 @@ séance est une suite de blocs, la même chose pour les trois sports et le renfo
 ### Ce que le plan y prend
 
 Parmi les séances du type voulu, ouvertes aux plans, de la bonne phase et de la bonne course, qui
-tiennent dans le créneau : d'abord une qu'on n'a pas faite depuis trois semaines, sur un autre
+tiennent dans le créneau : d'abord, si la semaine demande de l'allure course, une qui en porte assez ;
+puis une qu'on n'a pas faite depuis trois semaines, sur un autre
 thème que le reste de la semaine, assez longue, et la moins utilisée. Une séance plus courte que le
 minimum de son type n'est pas proposée. Une séance dure posée sur un créneau facile n'est prise que
 si ni ce jour, ni la veille, ni le lendemain n'est dur. Un type vidé reçoit une séance de base, et
@@ -271,7 +292,7 @@ validé peut être supprimé. Les réglages sont dans `Plan.brief`.
   `races.py` (dossards), `season.py` (ce que les dossards imposent), `layout.py`
   (quelles séances, quels jours), `builder.py` (semaines, durées, contenu), `proposals.py` (mises à jour proposées), `special.py` (semaines à part), `checks.py` (contrôle), `services.py` (règles de suivi), `api.py`.
 - Front : `pages/TrainingPages.tsx` (semaine), `SeasonPage.tsx`,
-  `PlanSettingsPage.tsx`, `ProposalsPage.tsx`, `SpecialWeekPage.tsx`, `components/VersionCompare.tsx` (avant et après),
+  `PlanSettingsPage.tsx`, `ProposalsPage.tsx`, `SpecialWeekPage.tsx`, `RefreshWeekPage.tsx`, `components/VersionCompare.tsx` (avant et après),
   `components/PlanSteps.tsx` (réglages), `TrainingBuilderPage.tsx`,
   `TrainingLibraryPage.tsx`, `TemplateFormPage.tsx`, `TemplateImportPage.tsx`, `RacesPage.tsx`,
   `RaceFormPage.tsx`, `components/RaceWeight.tsx`, `lib/races.ts`,

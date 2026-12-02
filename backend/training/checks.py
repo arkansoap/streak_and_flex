@@ -32,6 +32,15 @@ REST = {"light": 0, "medium": 2, "big": 3, "huge": 3}
 NO_HARD = {"light": 1, "medium": 7, "big": 21, "huge": 35}
 NO_RUN = {"light": 0, "medium": 0, "big": 0, "huge": 7}
 HEAVY = ("big", "huge")
+SWIMRUN = "swimrun"
+
+
+def without_bike(week: WeekLines, marks: list[Mark]) -> bool:
+    """Vers un swimrun principal, le vélo n'est plus un objectif : une sortie souple au plus."""
+    goal = min(
+        (m for m in marks if m.main and m.date >= week.monday), key=lambda m: m.date, default=None
+    )
+    return goal is not None and goal.kind == SWIMRUN
 
 
 @dataclass
@@ -52,6 +61,7 @@ class Mark:
     weight: str
     main: bool = False
     weekend: int | None = None
+    kind: str = ""
 
 
 @dataclass
@@ -85,6 +95,8 @@ def sport_counts(lines: list[Line]) -> dict[str, int]:
             counts[line.sport] += 1
         elif line.race_kind in TRIATHLONS:
             counts.update([Sport.SWIM, Sport.BIKE, Sport.RUN])
+        elif line.race_kind == SWIMRUN:
+            counts.update([Sport.SWIM, Sport.RUN])
         else:
             counts[Sport.RUN] += 1
     return {sport: counts[sport] for sport in SPORT_MINIMUMS}
@@ -211,7 +223,13 @@ def check_plan(
 
     _check_load(weeks, marks, by_day, broken, set(apart))
     _check_shocks(weeks, marks, broken)
-    low = [w.number for w in weeks if missing(w, marks, runs, apart.get(w.monday))]
+
+    def absent(week: WeekLines) -> set[str]:
+        return set(apart.get(week.monday) or ()) | (
+            {Sport.BIKE} if without_bike(week, marks) else set()
+        )
+
+    low = [w.number for w in weeks if missing(w, marks, runs, absent(w))]
     aim = f"2 natations, 2 vélos et {runs} courses à pied (3 les semaines allégées)"
 
     def rule(code: str, text: str) -> Check:

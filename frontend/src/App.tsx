@@ -23,6 +23,7 @@ import { RacesPage } from "./pages/RacesPage";
 import { ProposalsPage } from "./pages/ProposalsPage";
 import { SeasonPage } from "./pages/SeasonPage";
 import { PlanSettingsPage } from "./pages/PlanSettingsPage";
+import { RefreshWeekPage } from "./pages/RefreshWeekPage";
 import { SpecialWeekPage } from "./pages/SpecialWeekPage";
 import { StreakDetailPage } from "./pages/StreakDetailPage";
 import { StreakFormPage } from "./pages/StreakFormPage";
@@ -71,6 +72,7 @@ export function App() {
         </Route>
         <Route path="entrainement/propositions" element={<ProposalsPage />} />
         <Route path="entrainement/a-part/:monday" element={<SpecialWeekPage />} />
+        <Route path="entrainement/recalcul" element={<RefreshWeekPage />} />
         <Route path="entrainement/reglages" element={<PlanSettingsPage />} />
         <Route path="entrainement/dossards/nouveau" element={<RaceFormPage />} />
         <Route path="entrainement/dossards/:id" element={<RaceFormPage />} />

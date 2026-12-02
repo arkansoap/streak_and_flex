@@ -44,6 +44,8 @@ from .schemas import (
     RaceOut,
     RacePreviewOut,
     RacesOut,
+    RefreshIn,
+    RefreshOut,
     ResultIn,
     SeasonOut,
     SessionIn,
@@ -316,6 +318,36 @@ def put_special(request: HttpRequest, monday: date, payload: SpecialApplyIn):
     plan = _running_plan()
     special_weeks.apply(plan, monday, payload.out, payload.minutes, payload.drop, payload.signature)
     return special_out(plan, monday)
+
+
+@router.get(
+    "/week/refresh",
+    response={200: RefreshOut, 400: Detail},
+    summary="La fin de la semaine en cours refaite avec les réglages du moment ; n'écrit rien",
+)
+def preview_refresh(request: HttpRequest):
+    d = special_weeks.refresh_preview(_running_plan())
+    ref_day = services.today()
+    return {
+        "signature": d.signature,
+        "unchanged": special_weeks.unchanged(d),
+        "conflicts": [session_out(s, ref_day) for s in d.conflicts],
+        "warnings": d.warnings,
+        **{
+            name: _version_out(v.phase, v.light, v.focus, v.rows, v.kept)
+            for name, v in (("current", d.current), ("proposed", d.proposed))
+        },
+    }
+
+
+@router.post(
+    "/week/refresh",
+    response={204: None, 400: Detail},
+    summary="Écrit la fin de semaine que l'aperçu a montrée",
+)
+def apply_refresh(request: HttpRequest, payload: RefreshIn):
+    special_weeks.refresh_apply(_running_plan(), payload.signature)
+    return Status(204, None)
 
 
 @router.delete(

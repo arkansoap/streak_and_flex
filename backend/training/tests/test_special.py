@@ -533,3 +533,63 @@ def test_the_streak_is_untouched(plan):
     cancel()
     assert not CheckIn.objects.exists()
     assert services.active_plan().weeks.count() == 8
+
+
+# --- Recalculer la fin de la semaine en cours ------------------------------------------------
+
+THIS = "2026-12-14"
+
+
+def refresh():
+    response = client.get("/training/week/refresh")
+    assert response.status_code == 200, response.json()
+    return response.json()
+
+
+def settings_with(plan, day, slot):
+    url = f"/training/plans/{plan.id}/settings"
+    data = client.get(url).json()
+    data["days"][day]["minutes"] = max(data["days"][day]["minutes"], slot["minutes"])
+    data["days"][day]["fixed"] = [slot]
+    assert client.put(url, json=data).status_code == 200
+
+
+def test_nothing_to_refresh_when_settings_did_not_change(plan):
+    assert refresh()["unchanged"] is True
+
+
+def test_a_new_fixed_slot_lands_in_the_current_week(plan):
+    before = rows(plan, THIS)
+    slot = {"sport": "swim", "label": "Club", "minutes": 60, "time": "19:00:00"}
+    settings_with(plan, 4, slot)
+    assert rows(plan, THIS) == before
+    seen = refresh()
+    assert seen["unchanged"] is False
+    assert "Club" in [s["title"] for s in seen["proposed"]["sessions"]]
+    assert rows(plan, THIS) == before
+    response = client.post("/training/week/refresh", json={"signature": seen["signature"]})
+    assert response.status_code == 204
+    after = rows(plan, THIS)
+    assert "Club" in [r[2] for r in after]
+    assert [r for r in after if r[1] < date(2026, 12, 16)] == [
+        r for r in before if r[1] < date(2026, 12, 16)
+    ]
+    assert not SpecialWeek.objects.exists()
+
+
+def test_refresh_keeps_my_sessions(plan):
+    mine = Session.objects.filter(week__monday=THIS, date__gte=date(2026, 12, 17)).exclude(
+        role=Role.RECOVERY
+    )[0]
+    client.patch(f"/training/sessions/{mine.id}", json={"title": "À moi"})
+    settings_with(plan, 4, {"sport": "swim", "label": "Club", "minutes": 60, "time": None})
+    seen = refresh()
+    client.post("/training/week/refresh", json={"signature": seen["signature"]})
+    assert Session.objects.get(pk=mine.pk).title == "À moi"
+
+
+def test_refresh_refuses_a_stale_preview(plan):
+    signature = refresh()["signature"]
+    settings_with(plan, 4, {"sport": "swim", "label": "Club", "minutes": 60, "time": None})
+    response = client.post("/training/week/refresh", json={"signature": signature})
+    assert response.status_code == 400

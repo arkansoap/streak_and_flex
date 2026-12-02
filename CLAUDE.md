@@ -58,7 +58,7 @@ si uv se plaint d'un venv étranger.
   ne partage pas leur code ni leurs chiffres : ne jamais faire importer l'un par l'autre. Le nombre
   de séances (3 à 15) est un résultat, jamais une réponse ; 2/2/5 est un objectif, pas un refus. Le
   plan est continu : `extend` doit donner la même suite que `build` d'un coup (test dédié), et
-  `keep_ahead` ne touche jamais une semaine existante. Seuls `proposals.decide` et `special.apply`
+  `keep_ahead` ne touche jamais une semaine existante. Seuls `proposals.decide`, `special.apply` et `special.refresh_apply`
   en réécrivent une, sur choix explicite, sans toucher au passé ni à `is_mine` (et `special` seul
   touche aux jours qui restent de la semaine en cours). Suivi dans `services.py` ; une validation
   peut améliorer la coche du streak, jamais la baisser.

@@ -265,6 +265,10 @@ def advice(brief: builder.Brief, weeks: list[builder.DraftWeek]) -> list[str]:
     if not brief.ref_10k:
         notes.append("Sans chrono sur 10 km, les séances parlent en effort et non en allures.")
     notes += _time_advice(brief, weeks) + _race_advice(brief, weeks)
+    days = [
+        {"fixed": [{"sport": f.sport, "minutes": f.minutes} for f in d.fixed]} for d in brief.days
+    ]
+    notes += slot_notes(days, brief.minutes)
     if brief.race_kind in builder.LONG_KINDS:
         longest = max(
             (s.duration for w in weeks for s in w.sessions if s.role == Role.RUN_LONG), default=0
@@ -542,7 +546,32 @@ def season_weeks(plan: Plan) -> list[dict]:
 def settings_out(plan: Plan) -> dict:
     busy = busy_days()
     days = [day | {"busy": busy[index]} for index, day in enumerate(plan.brief["days"])]
-    return {key: plan.brief[key] for key in SETTINGS} | {"days": days}
+    notes = slot_notes(plan.brief["days"], plan.brief["minutes"])
+    return {key: plan.brief[key] for key in SETTINGS} | {"days": days, "notes": notes}
+
+
+SLOT_SPORTS = {Sport.RUN: "course à pied", Sport.BIKE: "vélo", Sport.SWIM: "natation"}
+
+
+def slot_notes(days: list[dict], minutes: dict) -> list[str]:
+    """
+    Les créneaux fixes prennent leur temps sur celui de leur sport : s'ils dépassent le volume
+    déclaré, les autres séances de ce sport tombent à leur minimum ou disparaissent.
+    """
+    notes = []
+    for sport, name in SLOT_SPORTS.items():
+        held = sum(
+            slot["minutes"] for day in days for slot in day["fixed"] if slot["sport"] == sport
+        )
+        declared = minutes.get(sport, 0)
+        if held > declared:
+            notes.append(
+                f"Tes créneaux fixes de {name} font {duration_text(held)} par semaine, pour "
+                f"{duration_text(declared)} déclarés : les autres séances de {name} sont au "
+                "minimum ou laissées de côté. Si c'est ton vrai volume, monte-le dans "
+                "« Mon niveau »."
+            )
+    return notes
 
 
 def save_settings(plan: Plan, data: dict, raw: dict) -> Plan:
@@ -600,14 +629,14 @@ def is_mine(session: Session) -> bool:
 
 
 def brief_marks(brief: builder.Brief) -> list[Mark]:
-    return [Mark(e.date, e.weight, e.main, e.weekend) for e in brief.events]
+    return [Mark(e.date, e.weight, e.main, e.weekend, e.kind) for e in brief.events]
 
 
 def plan_marks(plan: Plan) -> list[Mark]:
     """Les dossards d'un plan, au format du contrôleur : les siens, ou sa copie s'il a une fin."""
     if plan.continuous:
         events = plan_events(plan.start_date)
-        return [Mark(e.date, e.weight, e.main, e.weekend) for e in events]
+        return [Mark(e.date, e.weight, e.main, e.weekend, e.kind) for e in events]
     return [
         Mark(date.fromisoformat(r["date"]), r["weight"], r["main"], r["weekend"])
         for r in (plan.brief or {}).get("races", [])

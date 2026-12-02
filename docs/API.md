@@ -145,7 +145,9 @@ Règles : docs/TRAINING.md. `BriefIn` = les réponses de l'assistant.
 | POST | `/training/special/{lundi}/preview` | `{"out", "minutes", "drop"}` | `SpecialPreviewOut` | Avant et après ; n'écrit rien |
 | PUT | `/training/special/{lundi}` | idem + `"signature"` | `SpecialOut` | Met la semaine à part ; 400 si elle a changé depuis l'aperçu |
 | DELETE | `/training/special/{lundi}` | | `204` | Rend la semaine d'origine, pour les jours qui restent |
-| GET | `/training/plans/{id}/settings` | | `SettingsOut` | Réglages d'un plan continu |
+| GET | `/training/week/refresh` | | `RefreshOut` | La fin de la semaine en cours refaite avec les réglages du moment, avant et après, `unchanged` si rien ne change ; n'écrit rien |
+| POST | `/training/week/refresh` | `{"signature"}` | `204` | Écrit cette fin de semaine ; 400 si elle a changé depuis l'aperçu |
+| GET | `/training/plans/{id}/settings` | | `SettingsOut` | Réglages d'un plan continu ; `notes` : créneaux fixes qui dépassent le volume déclaré. Un créneau : `sport`, `label`, `minutes`, `time`, `hard`, `kind` (`""` déduit, `easy`, `quality`, `long`), `content` (`club`, `bank`) |
 | PUT | `/training/plans/{id}/settings` | `SettingsIn` | `SettingsOut` | Pour les semaines pas encore détaillées |
 | POST | `/training/plans/{id}/convert` | `{"restart"}` | `PlanDetailOut` | Ancien plan → continu ; `restart` : nouvelles règles dès lundi prochain |
 | GET | `/training/plans?archived=false` | | `PlanOut[]` | Plans en cours ou archivés |
@@ -169,7 +171,7 @@ Règles : docs/TRAINING.md. `BriefIn` = les réponses de l'assistant.
 | POST | `/training/templates/import/preview` | `{"text", "sport", "per_line"}` | `ImportDraftOut[]` | Ce que l'app comprend ; n'écrit rien |
 | POST | `/training/templates/import` | `{"templates": TemplateIn[]}` | `201 TemplateOut[]` | Toutes ou aucune |
 | GET | `/training/races` | | `{"races": RaceOut[], "forms": RaceFormOut[]}` | Dossards par date, formats et leurs distances |
-| POST | `/training/races` | `RaceIn` | `201 RaceOut` | Ajoute ; 400 si un autre principal est à moins de 24 semaines |
+| POST | `/training/races` | `RaceIn` | `201 RaceOut` | Ajoute ; 400 si un autre principal est trop proche (récupération du premier puis 8 semaines). Disciplines `road`, `trail`, `tri`, `swimrun` (`swim_m`, `run_km`, `elevation`, `sections`) |
 | POST | `/training/races/preview?race_id=` | `RaceIn` | `RacePreviewOut` | Poids, conflit, alertes ; n'écrit rien. `race_id` : le dossard en cours de modification |
 | PUT | `/training/races/{id}` | `RaceIn` | `RaceOut` | Modifie |
 | DELETE | `/training/races/{id}` | | `204` | Supprime |

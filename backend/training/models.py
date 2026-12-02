@@ -34,6 +34,7 @@ class RaceKind(models.TextChoices):
     TRI_L = "tri_l", "Triathlon L"
     TRI_XL = "tri_xl", "Triathlon XL"
     TRI_XXL = "tri_xxl", "Triathlon XXL"
+    SWIMRUN = "swimrun", "Swimrun"
 
 
 LONG_TRIATHLONS = (RaceKind.TRI_HALF, RaceKind.TRI_L, RaceKind.TRI_XL, RaceKind.TRI_XXL)
@@ -312,6 +313,7 @@ class Race(models.Model):
         ROAD = "road", "Route"
         TRAIL = "trail", "Trail"
         TRI = "tri", "Triathlon"
+        SWIMRUN = "swimrun", "Swimrun"
 
     class Status(models.TextChoices):
         MAIN = "main", "Principal"
@@ -337,11 +339,12 @@ class Race(models.Model):
         TRI_L = "tri_l", "Triathlon L"
         TRI_XL = "tri_xl", "Triathlon XL"
         TRI_XXL = "tri_xxl", "Triathlon XXL (Ironman)"
+        SWIMRUN = "swimrun", "Swimrun"
 
     name = models.CharField(max_length=80, blank=True)
     date = models.DateField()
     status = models.CharField(max_length=6, choices=Status.choices)
-    discipline = models.CharField(max_length=6, choices=Discipline.choices)
+    discipline = models.CharField(max_length=8, choices=Discipline.choices)
     form = models.CharField(max_length=10, choices=Form.choices)
     distance_km = models.FloatField(null=True, blank=True, help_text="Route et trail.")
     elevation = models.PositiveIntegerField(
@@ -350,6 +353,9 @@ class Race(models.Model):
     swim_m = models.PositiveIntegerField(null=True, blank=True)
     bike_km = models.FloatField(null=True, blank=True)
     run_km = models.FloatField(null=True, blank=True)
+    sections = models.PositiveSmallIntegerField(
+        null=True, blank=True, help_text="Swimrun : nombre de sections, pour information."
+    )
     goal_seconds = models.PositiveIntegerField(null=True, blank=True, help_text="Temps visé.")
     weight = models.CharField(
         max_length=6, choices=Weight.choices, blank=True, help_text="Imposé. Vide : déduit."

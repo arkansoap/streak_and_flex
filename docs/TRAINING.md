@@ -5,6 +5,9 @@ fin, il détaille huit semaines d'avance, en ajoute une chaque lundi, et enchaî
 principale à la suivante. Valider une séance coche un streak. Le plan n'engage pas, c'est le rôle du
 contrat auquel il peut être rattaché : il se modifie librement.
 
+Ce fichier décrit les règles pour le code. L'onglet Guide de l'app les explique à l'utilisateur
+(`frontend/src/content/guide-entrainement.md`) : une règle qui change se met à jour aux deux endroits.
+
 ## Plan continu
 
 - **Semaines détaillées** : la semaine en cours et les sept suivantes, en base. Ajouter une semaine
@@ -292,7 +295,7 @@ validé peut être supprimé. Les réglages sont dans `Plan.brief`.
   `races.py` (dossards), `season.py` (ce que les dossards imposent), `layout.py`
   (quelles séances, quels jours), `builder.py` (semaines, durées, contenu), `proposals.py` (mises à jour proposées), `special.py` (semaines à part), `checks.py` (contrôle), `services.py` (règles de suivi), `api.py`.
 - Front : `pages/TrainingPages.tsx` (semaine), `SeasonPage.tsx`,
-  `PlanSettingsPage.tsx`, `ProposalsPage.tsx`, `SpecialWeekPage.tsx`, `RefreshWeekPage.tsx`, `components/VersionCompare.tsx` (avant et après),
+  `PlanSettingsPage.tsx`, `ProposalsPage.tsx`, `SpecialWeekPage.tsx`, `RefreshWeekPage.tsx`, `components/VersionCompare.tsx` (avant et après), `GuidePage.tsx` + `content/guide-entrainement.md` (guide), `components/HelpLink.tsx` et `lib/guide.ts` (liens « ? »),
   `components/PlanSteps.tsx` (réglages), `TrainingBuilderPage.tsx`,
   `TrainingLibraryPage.tsx`, `TemplateFormPage.tsx`, `TemplateImportPage.tsx`, `RacesPage.tsx`,
   `RaceFormPage.tsx`, `components/RaceWeight.tsx`, `lib/races.ts`,

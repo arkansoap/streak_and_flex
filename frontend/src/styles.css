@@ -676,3 +676,25 @@ ul.swap-options { display: grid; gap: 0.35rem; max-height: 24rem; overflow-y: au
 .special-days .input { width: 100%; }
 .special-hint { align-self: center; }
 .is-stale { opacity: 0.6; }
+
+/* Guide de l'entraînement (pages/GuidePage.tsx) */
+.guide { max-width: 50rem; line-height: 1.55; }
+.guide h2 { font-size: 1.25rem; margin: 2rem 0 0.75rem; padding-top: 0.5rem; border-top: 1px solid var(--border); }
+.guide h3 { font-size: 1.02rem; margin: 1.4rem 0 0.5rem; }
+.guide h2, .guide h3 { scroll-margin-top: 4.5rem; }
+.guide p, .guide ul, .guide ol { margin: 0 0 0.75rem; }
+.guide li { margin-bottom: 0.3rem; }
+.guide-toc { margin-bottom: 1rem; }
+.guide-toc ol { margin: 0.4rem 0 0; padding-left: 1.3rem; }
+.table-scroll { overflow-x: auto; margin: 0 0 0.9rem; }
+.guide table { border-collapse: collapse; width: 100%; font-size: 0.93rem; }
+.guide th, .guide td { text-align: left; vertical-align: top; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--border); }
+.guide th { background: var(--surface-2); font-weight: 600; }
+.help-link {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 1.5rem; height: 1.5rem; border-radius: 999px; border: 1px solid var(--border);
+  color: var(--text-2); font-size: 0.85rem; font-weight: 600; text-decoration: none; vertical-align: middle;
+}
+@media (hover: hover) { .help-link:hover { background: var(--surface-2); color: var(--text); } }
+@media (pointer: coarse) { .help-link { width: 2rem; height: 2rem; } }
+.with-help { display: inline-flex; align-items: center; gap: 0.4rem; }

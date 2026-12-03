@@ -62,6 +62,10 @@ si uv se plaint d'un venv étranger.
   en réécrivent une, sur choix explicite, sans toucher au passé ni à `is_mine` (et `special` seul
   touche aux jours qui restent de la semaine en cours). Suivi dans `services.py` ; une validation
   peut améliorer la coche du streak, jamais la baisser.
+- Guide de l'entraînement (`frontend/src/content/guide-entrainement.md`, onglet Guide) : écrit pour
+  Thibault, sans nom de code. Toute règle d'entraînement qui change (chiffres compris) met à jour le
+  guide dans le même commit, comme `docs/TRAINING.md`. Les liens d'aide « ? » passent par `GUIDE`
+  (`lib/guide.ts`) : renommer un titre du guide ⇒ mettre à jour `GUIDE`.
 - Banque de séances (`training/blocks.py`, `catalog.py`, `bank.py`) : une séance est une suite de
   blocs ; durée, difficulté et texte s'en déduisent côté serveur, jamais dans le front. Une clé de
   `catalog.py` ne se renomme pas. L'import (`importer.py`) ne devine rien : le doute reste en texte.

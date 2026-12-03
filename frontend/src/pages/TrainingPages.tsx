@@ -1,7 +1,7 @@
 /**
- * L'onglet Entraînement : un gabarit (titre + quatre vues), la vue semaine, et ce que la vue
- * saison (SeasonPage) partage avec elle. Les autres vues sont les dossards (RacesPage) et la banque
- * (TrainingLibraryPage) ; l'assistant a sa propre page (TrainingBuilderPage).
+ * L'onglet Entraînement : un gabarit (titre + cinq vues), la vue semaine, et ce que la vue
+ * saison (SeasonPage) partage avec elle. Les autres vues sont les dossards (RacesPage), la banque
+ * (TrainingLibraryPage) et le guide (GuidePage) ; l'assistant a sa propre page (TrainingBuilderPage).
  *
  * La semaine affichée est dans l'adresse (`?semaine=4`) : le bouton Retour et un lien depuis
  * la vue Saison fonctionnent sans état à gérer. En Vue, ce serait `route.query.semaine`.
@@ -11,6 +11,7 @@ import { useState } from "react";
 import { Link, NavLink, Outlet, useNavigate, useSearchParams } from "react-router-dom";
 
 import type { PlanCheck, TrainingPlanDetail, TrainingWeek } from "../api/types";
+import { HelpLink } from "../components/HelpLink";
 import { ProposalsBanner } from "../components/ProposalsBanner";
 import { SessionCard, SessionForm } from "../components/SessionCard";
 import { useContracts } from "../hooks/useContracts";
@@ -39,6 +40,9 @@ export function TrainingLayout() {
           </NavLink>
           <NavLink to="/entrainement/banque" className={tabClass}>
             Banque
+          </NavLink>
+          <NavLink to="/entrainement/guide" className={tabClass}>
+            Guide
           </NavLink>
         </div>
       </header>
@@ -135,15 +139,22 @@ function WeekView({ plan, week }: { plan: TrainingPlanDetail; week: TrainingWeek
         {/* Une semaine passée ne change plus. */}
         {plan.continuous && todayIso() <= addDays(week.monday, 6) && (
           <div className="actions">
-            <Link to={`/entrainement/a-part/${week.monday}`} className="btn">
-              {week.special ? "Semaine à part : modifier" : "Semaine à part"}
-            </Link>
+            {/* `with-help` garde le « ? » collé à son bouton quand la ligne se coupe sur téléphone. */}
+            <span className="with-help">
+              <Link to={`/entrainement/a-part/${week.monday}`} className="btn">
+                {week.special ? "Semaine à part : modifier" : "Semaine à part"}
+              </Link>
+              <HelpLink section="special" label="semaine à part" />
+            </span>
             {!week.special && <span className="muted small special-hint">Pas de vélo, pas de piscine, moins de temps…</span>}
             {/* Seulement la semaine en cours : les suivantes reçoivent des propositions. */}
             {!week.special && todayIso() >= week.monday && (
-              <Link to="/entrainement/recalcul" className="btn">
-                Recalculer la fin de semaine
-              </Link>
+              <span className="with-help">
+                <Link to="/entrainement/recalcul" className="btn">
+                  Recalculer la fin de semaine
+                </Link>
+                <HelpLink section="refresh" label="recalculer la fin de semaine" />
+              </span>
             )}
           </div>
         )}

@@ -3,6 +3,7 @@
 import { Link } from "react-router-dom";
 
 import { useProposals } from "../hooks/useTraining";
+import { HelpLink } from "./HelpLink";
 
 export function ProposalsBanner() {
   const { data } = useProposals();
@@ -13,7 +14,8 @@ export function ProposalsBanner() {
   return (
     <p className="notice notice-warning small proposals-banner">
       <span>
-        {count} semaine{count > 1 ? "s" : ""} à mettre à jour d'après {reasons.join(" et ")}. Rien ne change sans ton accord.
+        {count} semaine{count > 1 ? "s" : ""} à mettre à jour d'après {reasons.join(" et ")}. Rien ne change sans ton accord.{" "}
+        <HelpLink section="proposals" label="les propositions" />
       </span>
       <Link to="/entrainement/propositions" className="btn">
         Voir

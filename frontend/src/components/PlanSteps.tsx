@@ -6,6 +6,7 @@
 import type { BriefDay, CoreSport, FixedSlot, PlanSettings, SlotKind } from "../api/types";
 import { shortTime } from "../lib/dates";
 import { CORE_SPORTS, DAY_NAMES, SPORTS, durationText } from "../lib/training";
+import { HelpLink } from "./HelpLink";
 
 interface StepProps {
   settings: PlanSettings;
@@ -38,7 +39,8 @@ export function WeekStep({ settings, patch }: StepProps) {
       </p>
       <p className="muted small">
         Un créneau fixe remplace la séance de son type : « Selon la durée », une course à pied d'1 h 30 ou plus et un vélo de 2 h ou plus sont des sorties longues. Son temps
-        est pris sur celui de son sport, compté dans « Mon niveau ».
+        est pris sur celui de son sport, compté dans « Mon niveau ».{" "}
+        <HelpLink section="slots" label="créneaux fixes" newTab />
       </p>
       <div className="builder-days">
         {settings.days.map((day, index) => (

@@ -8,8 +8,12 @@
  * L'onglet Tâches est une route imbriquée : `TasksLayout` porte l'en-tête et ses trois
  * vues (liste, matrice, agenda) sont ses routes enfants. L'ancienne adresse `/agenda`
  * redirige vers `/taches/agenda` en gardant ses paramètres (`?google=connected`…).
+ *
+ * Le guide de l'entraînement est chargé à part (`lazy`) : son afficheur Markdown pèse lourd et ne
+ * sert qu'à cette page. En Vue, ce serait `component: () => import(...)` dans le routeur.
  */
 
+import { Suspense, lazy } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { Layout } from "./components/Layout";
@@ -35,6 +39,9 @@ import { TodayPage } from "./pages/TodayPage";
 import { TrainingBuilderPage } from "./pages/TrainingBuilderPage";
 import { TrainingLibraryPage } from "./pages/TrainingLibraryPage";
 import { TrainingLayout, TrainingWeekPage } from "./pages/TrainingPages";
+
+// `lazy` attend un module dont l'export par défaut est le composant : on le lui fabrique.
+const GuidePage = lazy(() => import("./pages/GuidePage").then((m) => ({ default: m.GuidePage })));
 
 export function App() {
   return (
@@ -69,6 +76,14 @@ export function App() {
           <Route path="plan" element={<Navigate to="/entrainement/saison" replace />} />
           <Route path="dossards" element={<RacesPage />} />
           <Route path="banque" element={<TrainingLibraryPage />} />
+          <Route
+            path="guide"
+            element={
+              <Suspense fallback={<p className="muted">Chargement du guide…</p>}>
+                <GuidePage />
+              </Suspense>
+            }
+          />
         </Route>
         <Route path="entrainement/propositions" element={<ProposalsPage />} />
         <Route path="entrainement/a-part/:monday" element={<SpecialWeekPage />} />

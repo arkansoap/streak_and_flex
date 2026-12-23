@@ -500,6 +500,8 @@ export interface TrainingSession extends SessionCore {
   result: SessionResult;
   note: string;
   late: boolean;
+  /** Ses étapes ; vide si la séance est un texte écrit à la main. */
+  blocks: Block[];
 }
 
 export interface Completion {
@@ -552,12 +554,21 @@ export interface TrainingToday {
 }
 
 export type PlanPatch = Partial<{ title: string; goal: string; streak_id: number | null; contract_id: number | null; archived: boolean }>;
-export type SessionInput = Pick<SessionCore, "date" | "role" | "title" | "content" | "duration" | "hard" | "time">;
+/** `blocks` : la séance en étapes ; durée et texte s'en déduisent alors côté serveur. */
+export type SessionInput = Pick<SessionCore, "date" | "role" | "title" | "content" | "duration" | "hard" | "time"> & { blocks?: Block[] | null };
 
 /* --- Banque de séances --- */
 
 export type BankSport = CoreSport | "strength";
-export type BlockKind = "effort" | "repeat" | "exercise" | "text";
+export type BlockKind = "effort" | "repeat" | "exercise" | "text" | "group";
+/** Type d'étape Garmin. Vide : une étape d'effort. */
+export type StepType = "" | "warmup" | "recovery" | "rest" | "cooldown" | "other";
+/** Cible de l'étape. Vide : celle du sport (allure, puissance, consigne de nage). */
+export type StepTarget = "" | "pace" | "hr" | "power" | "cadence" | "feel" | "none";
+export type Stroke = "" | "free" | "back" | "breast" | "fly" | "im" | "mixed" | "any" | "drill" | "kick";
+export type Equipment = "" | "none" | "pull_buoy" | "kickboard" | "paddles" | "fins" | "snorkel";
+/** Récupération : fixe (vide), départ fixe, ou à l'appui du bouton tour. */
+export type RestMode = "" | "sendoff" | "lap";
 export type BlockUnit = "s" | "min" | "m" | "km" | "reps";
 export type RestUnit = "s" | "min" | "m";
 export type TemplateUsage = "auto" | "manual" | "off";
@@ -584,6 +595,79 @@ export interface Block {
   set_rest: number;
   name: string;
   note: string;
+  /* Champs Garmin : vides, ils se déduisent de l'intensité (voir l'aperçu « Sur la montre »). */
+  step: StepType;
+  /** Fin à l'appui du bouton tour ; `value` reste l'estimation qui compte dans le plan. */
+  lap: boolean;
+  target: StepTarget;
+  /** Cadence à vélo, en tours par minute (`null` : celle de l'intensité). */
+  cadence: number | null;
+  cadence_max: number | null;
+  stroke: Stroke;
+  equipment: Equipment;
+  rest_mode: RestMode;
+  /** Paire « CATÉGORIE/EXERCICE » du catalogue Garmin ; vide : d'après le nom. */
+  exercise: string;
+  /** Poids en kg. */
+  weight: number | null;
+  /** Ce que répète un groupe (`kind` = "group") ; vide sinon. */
+  steps: Block[];
+}
+
+/** Fin d'une étape : secondes, mètres ou répétitions ; estimation pour `lap`. */
+export interface WatchEnd {
+  kind: "time" | "distance" | "reps" | "lap" | "sendoff";
+  value: number;
+  max: number | null;
+  text: string;
+}
+
+export interface WatchTarget {
+  kind: "none" | "pace" | "hr" | "power" | "cadence" | "feel";
+  low: number | string | null;
+  high: number | string | null;
+  text: string;
+}
+
+/** Une étape (`kind` = "step") ou un groupe de répétitions (`kind` = "repeat"). */
+export interface WatchItem {
+  kind: "step" | "repeat";
+  text: string;
+  times: number | null;
+  times_max: number | null;
+  steps: WatchItem[];
+  type: string;
+  sport: string;
+  label: string;
+  end: WatchEnd | null;
+  target: WatchTarget | null;
+  target2: WatchTarget | null;
+  stroke: string;
+  equipment: string;
+  exercise: string;
+  weight: number | null;
+  /** Nage, matériel, exercice Garmin, poids : déjà en mots. */
+  details: string[];
+  note: string;
+}
+
+/** La séance telle que la montre la verra, et ce qu'elle ne saura pas afficher. */
+export interface Watch {
+  steps: WatchItem[];
+  warnings: string[];
+}
+
+export interface SessionPreview {
+  duration: number;
+  intensity: "easy" | "moderate" | "hard";
+  lines: string[];
+  watch: Watch;
+}
+
+/** Catalogue Garmin : `exercises` = [catégorie, exercice, nom français]. */
+export interface GarminExercises {
+  categories: Record<string, string>;
+  exercises: [string, string, string][];
 }
 
 export interface TemplateInput {
@@ -612,6 +696,7 @@ export interface SessionTemplate extends TemplateInput {
   min_meters: number | null;
   max_meters: number | null;
   lines: string[];
+  watch: Watch;
 }
 
 export interface Zone {

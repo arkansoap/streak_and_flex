@@ -312,6 +312,24 @@ Souple, éducatifs (attention au geste), battements, régulier (tenable longtemp
 rapide, sprint. Une séance a cinq parties : échauffement, éducatifs, pré-série, corps de séance, retour
 au calme.
 
+### Sur la montre
+
+Chaque séance est écrite comme dans Garmin : des étapes (échauffement, effort, récupération, repos,
+retour au calme), des répétitions et des groupes répétés. Le volet « Sur la montre » d'une séance
+montre ce que ta montre affichera :
+
+- **Cible** : l'allure à pied, la puissance à vélo (avec la cadence en force et en vélocité), une
+  consigne en natation (facile, modéré, difficile…). Pas d'allure en côte, en descente ni en lignes
+  droites : l'effort se règle au ressenti. Tu peux choisir une zone cardio à la place.
+- **Fin** : au temps, à la distance, ou quand tu appuies sur le bouton tour ; en natation, un départ
+  fixe (« départ toutes les 1'50 ») compte la nage et le repos ensemble.
+- **Renfo** : chaque exercice est rattaché au catalogue Garmin pour que la montre compte tes
+  répétitions ; sinon son nom passe en note.
+
+Il faut tes repères (10 km, 400 m, FTP) pour des cibles chiffrées : sans eux, la montre n'a que le
+ressenti, et le volet le signale. Modifier une séance du plan se fait étape par étape ; le texte
+libre reste possible, mais la montre n'aura alors que ce texte.
+
 ### Séance dure
 
 Une séance est dure à partir de 8 min d'effort dur (la moitié du temps à allure modérée à pied compte

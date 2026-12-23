@@ -20,7 +20,7 @@ def read(text, sport=""):
         (
             "20' EF + 3x3 km AS42 (R=3') + 10' RC",
             Role.RUN_QUALITY,
-            ["20' souple", "3 × 3 km à allure marathon", "10' souple"],
+            ["Échauffement : 20' souple", "3 × 3 km à allure marathon", "Retour au calme : 10'"],
         ),
         ("3x10' à seuil R=2'", Role.RUN_QUALITY, ["3 × 10' au seuil"]),
         ("6 x 1000m allure 10 R=1’30", Role.RUN_QUALITY, ["6 × 1 000 m à allure 10 km"]),
@@ -39,13 +39,13 @@ def read(text, sport=""):
         (
             "Natation : 400 souple, 8 à 12 x 100 pull R=20s, 200 souple",
             Role.SWIM,
-            ["400 m souple", "8 à 12 × 100 m en pull", "200 m souple"],
+            ["Échauffement : 400 m souple", "8 à 12 × 100 m en pull", "Retour au calme : 200 m"],
         ),
         ("12x100 au seuil départ 2'00", Role.SWIM, ["12 × 100 m au seuil"]),
         (
             "Vélo\n15' souple\n3 à 5 x 8' au seuil R 4'\n10' souple",
             Role.BIKE_QUALITY,
-            ["15' souple", "3 à 5 × 8' au seuil", "10' souple"],
+            ["Échauffement : 15' souple", "3 à 5 × 8' au seuil", "Retour au calme : 10'"],
         ),
         (
             "Vélo long : 2h de vélo en endurance puis 20' de CAP souple",
@@ -164,3 +164,14 @@ def test_random_text_never_breaks_the_reader():
             for block in draft.blocks:
                 blocks.block_text(block, ROLE_SPORT[draft.role])
             assert len(draft.title) <= 120
+
+
+def test_send_off_is_read():
+    """« départ 1'50 » : un départ fixe pour la montre, pas une note."""
+    draft, lines = read("10x100 au seuil départ 1'50", Sport.SWIM)
+    (block,) = draft.blocks
+    assert (block.rest_mode, block.rest, block.rest_unit) == ("sendoff", 1 + 50 / 60, "min")
+    assert "départ toutes les 1'50" in lines[0]
+    # Une récupération écrite à côté reste la récupération ; le départ va en note.
+    draft, _ = read("10x100 au seuil R=15s départ 1'50", Sport.SWIM)
+    assert draft.blocks[0].rest_mode == "" and "départ" in draft.blocks[0].note

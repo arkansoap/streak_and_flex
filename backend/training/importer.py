@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 
 from .blocks import ZONES, Block, Kind, amount_text, block_minutes, intensity
 from .models import ROLE_SPORT, Role, Sport
+from .steps import garmin_ready
 
 MAX_TEXT = 20_000
 MAX_SESSIONS = 60
@@ -108,6 +109,7 @@ def read_session(text: str, sport: str = "") -> Draft:
         elif guessed:
             draft.guessed.append(part)
     draft.role = _role(draft.blocks, sport, text)
+    draft.blocks = garmin_ready(draft.blocks, draft.role)
     draft.title = (title or _default_title(draft, text))[:120]
     return draft
 
@@ -200,7 +202,7 @@ AMOUNT_PATTERN = rf"""
     | (?P<m>{NUM})\s*(?:m[èe]tres?\b|m\b)
 """
 AMOUNT = re.compile(f"(?ix){AMOUNT_PATTERN}")
-# « départ 2'00 » : un intervalle de départ, gardé en note (ce n'est pas une récupération).
+# « départ 2'00 » : un départ fixe (la répétition repart toutes les 2'00, récupération comprise).
 START = re.compile(rf"(?ix)[,\s]*\bd[ée]parts?\s+(?:toutes\s+les\s+|les\s+)?(?:{AMOUNT_PATTERN})")
 
 
@@ -381,8 +383,13 @@ def _repeat(part: str, sport: str) -> tuple[Block, bool] | None:
     note = _note(around, sport, zone)
     if AMOUNT.search(note):
         return None
+    rest_mode = ""
     if start:
-        note = f"{note}, {start[0].strip(' ,')}".strip(" ,")
+        cycle, cycle_unit = _amount(start)
+        if cycle_unit in ("min", "s") and not rest:
+            rest, rest_unit, rest_mode = cycle, cycle_unit, "sendoff"
+        else:
+            note = f"{note}, {start[0].strip(' ,')}".strip(" ,")
     low, top = int(match["low"]), int(match["high"] or 0)
     if low < 1 or low > 60 or top > 60 or sets > 20:
         return None
@@ -400,6 +407,7 @@ def _repeat(part: str, sport: str) -> tuple[Block, bool] | None:
             rest_unit=rest_unit,
             set_rest=set_rest,
             note=note,
+            rest_mode=rest_mode,
         ),
         guessed,
     )

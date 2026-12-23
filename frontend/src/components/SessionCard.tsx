@@ -14,7 +14,8 @@ import { Link, useLocation } from "react-router-dom";
 import type { SessionInput, SessionResult, TrainingPlan, TrainingSession } from "../api/types";
 import { useDeleteSession, useSetResult, useSwapOptions, useSwapSession, useUpdateSession } from "../hooks/useTraining";
 import { WEEKDAY_SHORT, addDays, formatShort, mondayOf, shortTime, todayIso } from "../lib/dates";
-import { durationRange } from "../lib/blocks";
+import { durationRange, isBankRole } from "../lib/blocks";
+import { SessionStepsForm, SessionWatch } from "./SessionSteps";
 import { errorMessage } from "../lib/status";
 import { RESULTS, ROLES, SPORTS, durationText } from "../lib/training";
 
@@ -72,6 +73,7 @@ function SessionBody({ session, plan }: Pick<Props, "session" | "plan">) {
   return (
     <div className="session-body">
       {session.content && <p className="session-content">{session.content}</p>}
+      <SessionWatch session={session} />
       {session.note && <p className="small muted">Note : {session.note}</p>}
 
       {!future && <ResultPicker session={session} plan={plan} pending={setResult.isPending} onPick={(value) => setResult.mutate({ result: value })} />}
@@ -187,9 +189,15 @@ function MovePanel({ session, plan, onDone }: Pick<Props, "session" | "plan"> & 
   );
 }
 
+/**
+ * Modifier : en étapes pour tout ce qui va sur la montre, en texte libre pour une course ou une
+ * récupération, ou si on le choisit (le texte remplace alors les étapes).
+ */
 function EditForm({ session, onDone }: { session: TrainingSession; onDone: () => void }) {
   const update = useUpdateSession(session.id);
+  const [steps, setSteps] = useState(isBankRole(session.role));
   const { title, content, duration, hard, time, role } = session;
+  if (steps) return <SessionStepsForm session={session} onDone={onDone} onText={() => setSteps(false)} />;
   return (
     <SessionForm
       initial={{ date: session.date, title, content, duration, hard, time, role }}
@@ -203,6 +211,7 @@ function EditForm({ session, onDone }: { session: TrainingSession; onDone: () =>
         update.mutate(patch, { onSuccess: onDone });
       }}
       onCancel={onDone}
+      onSteps={isBankRole(session.role) ? () => setSteps(true) : undefined}
     />
   );
 }
@@ -215,10 +224,12 @@ interface FormProps {
   error: Error | null;
   onSubmit: (input: SessionInput) => void;
   onCancel: () => void;
+  /** Passer à l'écriture en étapes ; absent quand la séance ne s'y prête pas. */
+  onSteps?: () => void;
 }
 
 /** Formulaire d'une séance, pour modifier comme pour ajouter. */
-export function SessionForm({ initial, submitLabel, lockRole, pending, error, onSubmit, onCancel }: FormProps) {
+export function SessionForm({ initial, submitLabel, lockRole, pending, error, onSubmit, onCancel, onSteps }: FormProps) {
   const [form, setForm] = useState(initial);
   function set<K extends keyof SessionInput>(key: K, value: SessionInput[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -274,6 +285,11 @@ export function SessionForm({ initial, submitLabel, lockRole, pending, error, on
         <button type="button" className="btn" onClick={onCancel}>
           Annuler
         </button>
+        {onSteps && (
+          <button type="button" className="btn" onClick={onSteps}>
+            Écrire en étapes
+          </button>
+        )}
       </div>
     </form>
   );

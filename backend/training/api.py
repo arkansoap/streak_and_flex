@@ -11,7 +11,7 @@ from ninja import Query, Router, Status
 
 from streaks.schemas import Detail
 
-from . import bank, proposals, races, services
+from . import bank, exercises, proposals, races, services
 from . import special as special_weeks
 from .blocks import Entry
 from .builder import NOT_TRAINING
@@ -32,6 +32,7 @@ from .schemas import (
     ConvertIn,
     CurrentOut,
     DecisionsIn,
+    GarminExercisesOut,
     ImportDraftOut,
     ImportIn,
     LibraryOut,
@@ -51,6 +52,8 @@ from .schemas import (
     SessionIn,
     SessionOut,
     SessionPatch,
+    SessionPreviewIn,
+    SessionPreviewOut,
     SettingsIn,
     SettingsOut,
     SpecialApplyIn,
@@ -64,6 +67,7 @@ from .schemas import (
     TemplateOut,
     TemplatesIn,
     TodayOut,
+    WatchOut,
 )
 
 router = Router()
@@ -74,7 +78,7 @@ def session_out(session: Session, ref_day: date) -> dict:
         "id date planned_date time sport role title content duration hard race_kind result note"
     )
     row = {name: getattr(session, name) for name in fields.split()}
-    return row | {"late": services.is_late(session, ref_day)}
+    return row | {"late": services.is_late(session, ref_day), "blocks": session.blocks}
 
 
 def week_out(week: Week, ref_day: date, marks: list[Mark], apart: dict) -> dict:
@@ -503,6 +507,34 @@ def swap_session(request: HttpRequest, session_id: int, payload: SwapIn):
 )
 def session_template(request: HttpRequest, session_id: int):
     return services.as_template(_get_session(session_id))
+
+
+@router.get(
+    "/sessions/{session_id}/watch",
+    response={200: WatchOut, 404: Detail},
+    summary="La séance telle que la montre la verra",
+)
+def session_watch(request: HttpRequest, session_id: int):
+    return services.session_watch(_get_session(session_id))
+
+
+@router.post(
+    "/sessions/{session_id}/preview",
+    response={200: SessionPreviewOut, 400: Detail, 404: Detail},
+    summary="Durée, texte et montre d'étapes en cours d'écriture, avec les repères du plan",
+)
+def preview_session(request: HttpRequest, session_id: int, payload: SessionPreviewIn):
+    session = _get_session(session_id)
+    return services.preview_session(session, payload.role, payload.dict()["blocks"])
+
+
+@router.get(
+    "/garmin-exercises",
+    response=GarminExercisesOut,
+    summary="Catalogue d'exercices de renfo de Garmin, en français",
+)
+def garmin_exercises(request: HttpRequest):
+    return exercises.catalog()
 
 
 def template_out(entry: Entry) -> dict:

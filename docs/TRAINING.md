@@ -235,8 +235,32 @@ séance est une suite de blocs, la même chose pour les trois sports et le renfo
 |---|---|
 | Effort continu | Durée ou distance, intensité |
 | Répétitions | Nombre, durée ou distance, intensité, récupération, séries éventuelles |
-| Exercice (renfo) | Nom, séries, répétitions ou durée, récupération |
+| Exercice (renfo) | Nom, séries, répétitions ou durée, récupération, poids, exercice du catalogue Garmin |
+| Groupe répété | Tours, récupération entre les tours, et les étapes répétées (pas de groupe dans un groupe) |
 | Texte libre | Texte, et une durée si elle compte |
+
+Chaque bloc est aussi une étape de séance Garmin (`training/steps.py`) :
+
+- **Type d'étape** : échauffement, effort, récupération, repos, retour au calme, autre.
+- **Fin** : la durée ou la distance, ou l'appui sur le bouton tour (la valeur reste l'estimation
+  qui compte dans le plan) ; récupération fixe, départ fixe (le nombre est le cycle, nage
+  comprise) ou au bouton.
+- **Cible**, vide = celle du sport : allure à pied (plage de 2 % autour de l'allure, 1,25 à 1,35
+  fois l'allure 10 km en souple ; aucune en côte, descente et lignes droites), puissance à vélo
+  (% de FTP de l'intensité ; cadence 50 à 60 en force et 95 à 110 en vélocité en cible
+  secondaire), consigne de nage en natation. Au choix : zone cardio (1 à 5, d'après
+  l'intensité), allure en natation, cadence seule à vélo, aucune.
+- **Natation** : nage (vide = éducatif en éducatifs, battements en battements, crawl sinon) et un
+  matériel (vide = pull-buoy en pull, planche en battements).
+- **Renfo** : exercice du catalogue Garmin (`data/garmin_exercises.json`, 1 868 paires en
+  français), choisi ou déduit du nom (`exercises.NAMES`) ; sans correspondance, le nom va en note.
+- Les séances écrites avant les étapes sont converties par `steps.garmin_ready` (migration 0008,
+  catalogue, import) : blocs faciles et courts du début = échauffement, dernier = retour au calme
+  s'il y a un corps de séance (des lignes droites n'en sont pas un) ; en natation, une précision
+  qui parle de dos, de brasse ou de battements donne « nages mélangées », « au choix » donne « au
+  choix », un matériel nommé est repris. Un champ déjà rempli n'est jamais touché.
+- Une séance du plan se modifie en étapes (sans fourchette) : durée et texte s'en déduisent avec
+  les repères du plan. Le texte libre reste possible et efface les étapes.
 
 - **Fourchettes** : « 8 à 12 » ou « 40 à 90 min ». Toutes celles d'une séance avancent ensemble ;
   le plan prend la plus grande version qui tient dans la durée visée.

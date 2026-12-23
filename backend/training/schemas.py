@@ -110,6 +110,89 @@ class PreviewOut(Schema):
     marks: list[DraftMarkOut]
 
 
+class BlockIn(Schema):
+    """Un bloc de séance, à plat (voir `blocks.Block`). La cohérence est vérifiée par la banque."""
+
+    kind: Literal["effort", "repeat", "exercise", "text", "group"] = "effort"
+    sport: CoreSport | Literal[""] = ""
+    zone: str = Field("", max_length=20)
+    value: float = Field(0, ge=0, le=100_000)
+    value_max: float | None = Field(None, ge=0, le=100_000)
+    unit: Literal["s", "min", "m", "km", "reps"] = "min"
+    reps: int = Field(1, ge=1, le=60)
+    reps_max: int | None = Field(None, ge=1, le=60)
+    sets: int = Field(1, ge=1, le=20)
+    rest: float = Field(0, ge=0, le=10_000)
+    rest_unit: Literal["s", "min", "m"] = "s"
+    set_rest: float = Field(0, ge=0, le=60)
+    name: str = Field("", max_length=80)
+    note: str = Field("", max_length=2000)
+    step: Literal["", "warmup", "recovery", "rest", "cooldown", "other"] = ""
+    lap: bool = False
+    target: Literal["", "pace", "hr", "power", "cadence", "feel", "none"] = ""
+    cadence: int | None = Field(None, ge=20, le=200)
+    cadence_max: int | None = Field(None, ge=20, le=200)
+    stroke: Literal["", "free", "back", "breast", "fly", "im", "mixed", "any", "drill", "kick"] = ""
+    equipment: Literal["", "none", "pull_buoy", "kickboard", "paddles", "fins", "snorkel"] = ""
+    rest_mode: Literal["", "sendoff", "lap"] = ""
+    exercise: str = Field("", max_length=80)
+    weight: float | None = Field(None, gt=0, le=500)
+    steps: list["BlockIn"] = Field(default_factory=list, max_length=30)
+
+
+BlockIn.model_rebuild()
+
+
+class WatchEndOut(Schema):
+    """Fin d'une étape. `value` : secondes, mètres ou répétitions ; estimation pour `lap`."""
+
+    kind: Literal["time", "distance", "reps", "lap", "sendoff"]
+    value: float
+    max: float | None
+    text: str
+
+
+class WatchTargetOut(Schema):
+    """Cible. Allure en secondes par km (ou par 100 m), puissance en W, cadence en tr/min."""
+
+    kind: Literal["none", "pace", "hr", "power", "cadence", "feel"]
+    low: float | str | None
+    high: float | str | None
+    text: str
+
+
+class WatchItemOut(Schema):
+    """Une étape (`kind` = step) ou un groupe de répétitions (`kind` = repeat, avec `steps`)."""
+
+    kind: Literal["step", "repeat"]
+    text: str = ""
+    times: int | None = None
+    times_max: int | None = None
+    steps: list["WatchItemOut"] = []
+    type: str = ""
+    sport: str = ""
+    label: str = ""
+    end: WatchEndOut | None = None
+    target: WatchTargetOut | None = None
+    target2: WatchTargetOut | None = None
+    stroke: str = ""
+    equipment: str = ""
+    exercise: str = ""
+    weight: float | None = None
+    details: list[str] = []
+    note: str = ""
+
+
+WatchItemOut.model_rebuild()
+
+
+class WatchOut(Schema):
+    """La séance telle que la montre la verra, et ce qu'elle ne saura pas afficher."""
+
+    steps: list[WatchItemOut]
+    warnings: list[str]
+
+
 class SessionOut(Schema):
     id: int
     date: Date
@@ -125,6 +208,7 @@ class SessionOut(Schema):
     result: Result
     note: str
     late: bool
+    blocks: list[BlockIn]
 
 
 class CompletionOut(Schema):
@@ -349,6 +433,8 @@ class PlanPatch(Schema):
 
 
 class SessionIn(Schema):
+    """`blocks` : la séance en étapes ; durée et texte s'en déduisent alors."""
+
     date: Date
     role: Role
     title: str = Field(..., max_length=120)
@@ -356,6 +442,7 @@ class SessionIn(Schema):
     duration: Minutes = 0
     hard: bool = False
     time: Time | None = None
+    blocks: list[BlockIn] | None = None
 
 
 class SessionPatch(Schema):
@@ -368,30 +455,33 @@ class SessionPatch(Schema):
     duration: Minutes | None = None
     hard: bool | None = None
     time: Time | None = None
+    blocks: list[BlockIn] | None = None
+
+
+class SessionPreviewIn(Schema):
+    role: Role
+    blocks: list[BlockIn]
+
+
+class SessionPreviewOut(Schema):
+    """Ce que donneraient ces étapes dans le plan : durée, difficulté, texte, montre."""
+
+    duration: int
+    intensity: Literal["easy", "moderate", "hard"]
+    lines: list[str]
+    watch: WatchOut
+
+
+class GarminExercisesOut(Schema):
+    """Catalogue Garmin : `exercises` = [catégorie, exercice, nom français]."""
+
+    categories: dict[str, str]
+    exercises: list[tuple[str, str, str]]
 
 
 class ResultIn(Schema):
     result: Result
     note: str | None = None
-
-
-class BlockIn(Schema):
-    """Un bloc de séance, à plat (voir `blocks.Block`). La cohérence est vérifiée par la banque."""
-
-    kind: Literal["effort", "repeat", "exercise", "text"] = "effort"
-    sport: CoreSport | Literal[""] = ""
-    zone: str = Field("", max_length=20)
-    value: float = Field(0, ge=0, le=100_000)
-    value_max: float | None = Field(None, ge=0, le=100_000)
-    unit: Literal["s", "min", "m", "km", "reps"] = "min"
-    reps: int = Field(1, ge=1, le=60)
-    reps_max: int | None = Field(None, ge=1, le=60)
-    sets: int = Field(1, ge=1, le=20)
-    rest: float = Field(0, ge=0, le=10_000)
-    rest_unit: Literal["s", "min", "m"] = "s"
-    set_rest: float = Field(0, ge=0, le=60)
-    name: str = Field("", max_length=80)
-    note: str = Field("", max_length=2000)
 
 
 class TemplateIn(Schema):
@@ -420,6 +510,7 @@ class TemplateOut(TemplateIn):
     min_meters: int | None
     max_meters: int | None
     lines: list[str]
+    watch: WatchOut
 
 
 class TemplateFlags(Schema):

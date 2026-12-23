@@ -13,6 +13,7 @@ import { INTENSITIES, USAGES, durationRange, isBankRole, metersRange, sportOf, s
 import { errorMessage } from "../lib/status";
 import { PHASES, RACE_KINDS, ROLES } from "../lib/training";
 import { BlockEditor } from "./BlockEditor";
+import { WatchSteps } from "./WatchSteps";
 
 /** Les phases où le constructeur pioche dans la banque. */
 const USABLE: readonly Phase[] = ["base", "develop", "specific", "taper"];
@@ -155,6 +156,8 @@ function Preview({ input }: { input: TemplateInput }) {
         <>
           <TemplateFacts template={preview.data} />
           <TemplateLines lines={preview.data.lines} />
+          <h3 className="small">Sur la montre</h3>
+          <WatchSteps watch={preview.data.watch} />
         </>
       ) : (
         <p className="muted">Calcul…</p>

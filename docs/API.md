@@ -156,12 +156,15 @@ Règles : docs/TRAINING.md. `BriefIn` = les réponses de l'assistant.
 | PATCH | `/training/plans/{id}` | `PlanPatch` | `PlanDetailOut` | Titre, objectif, `streak_id`, `contract_id`, `archived` |
 | DELETE | `/training/plans/{id}` | | `204` | Seulement si rien n'a été validé |
 | POST | `/training/plans/{id}/sessions` | `SessionIn` | `201 SessionOut` | Ajoute une séance |
-| PATCH | `/training/sessions/{id}` | `SessionPatch` | `SessionOut` | Modifie ; `date` déplace. 400 si la séance est traitée |
+| PATCH | `/training/sessions/{id}` | `SessionPatch` | `SessionOut` | Modifie ; `date` déplace ; `blocks` réécrit la séance en étapes (durée et texte déduits). 400 si la séance est traitée |
 | POST | `/training/sessions/{id}/result` | `{"result", "note"?}` | `SessionOut` | `done`, `adapted`, `minimum`, `skipped`, ou `todo` pour annuler ; met le streak d'accord |
 | DELETE | `/training/sessions/{id}` | | `204` | Retire une séance à faire |
 | GET | `/training/sessions/{id}/options` | | `SwapOptionOut[]` | Séances de la banque du même sport ; `fits` : tient dans la durée prévue |
 | POST | `/training/sessions/{id}/swap` | `{"key"?}` | `SessionOut` | Remplace par une copie de la banque ; sans clé, une autre proposition équivalente |
 | GET | `/training/sessions/{id}/template` | | `TemplateIn` | La séance, prête à entrer dans la banque |
+| GET | `/training/sessions/{id}/watch` | | `WatchOut` | La séance telle que la montre la verra (étapes, cibles, alertes) |
+| POST | `/training/sessions/{id}/preview` | `{"role", "blocks"}` | `SessionPreviewOut` | Durée, difficulté, texte et montre d'étapes en cours d'écriture ; n'écrit rien |
+| GET | `/training/garmin-exercises` | | `GarminExercisesOut` | Catalogue d'exercices de renfo Garmin, en français |
 | GET | `/training/templates` | | `LibraryOut` | Banque, types vides, intensités, matériel, repères |
 | POST | `/training/templates` | `TemplateIn` | `201 TemplateOut` | Ajoute une séance |
 | POST | `/training/templates/preview` | `TemplateIn` | `TemplateOut` | Ce qui se déduit des blocs ; n'écrit rien |

@@ -14,7 +14,7 @@ from dataclasses import replace
 from django.db import transaction
 
 from . import blocks as blocks_lib
-from . import catalog, importer, library
+from . import catalog, importer, library, steps
 from .blocks import Block, BlockError, Entry, References
 from .models import ROLE_SPORT, Benchmarks, Phase, RaceKind, Role, Template, Usage
 
@@ -112,6 +112,7 @@ def describe(entry: Entry, refs: References) -> dict:
         "min_meters": blocks_lib.swim_meters(entry.blocks, 0) if swim else None,
         "max_meters": blocks_lib.swim_meters(entry.blocks, 1) if swim else None,
         "lines": blocks_lib.lines(entry.blocks, entry.role, refs),
+        "watch": steps.watch(entry.blocks, entry.role, refs),
     }
 
 

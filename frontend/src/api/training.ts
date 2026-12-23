@@ -4,6 +4,8 @@ import { api } from "./client";
 import type {
   BankSport,
   Benchmarks,
+  Block,
+  GarminExercises,
   ImportDraft,
   PlanPatch,
   PlanPreview,
@@ -16,7 +18,9 @@ import type {
   RacePreview,
   SeasonWeek,
   SessionInput,
+  SessionPreview,
   SessionResult,
+  SessionRole,
   SessionTemplate,
   SpecialInput,
   SpecialPreview,
@@ -30,6 +34,7 @@ import type {
   TrainingPlanDetail,
   TrainingSession,
   TrainingToday,
+  Watch,
 } from "./types";
 
 export const getDefaults = () => api<TrainingBrief>("/training/defaults");
@@ -57,6 +62,10 @@ export const getOptions = (id: number) => api<SwapOption[]>(`/training/sessions/
 export const swapSession = (id: number, key: string | null) =>
   api<TrainingSession>(`/training/sessions/${id}/swap`, { method: "POST", json: { key } });
 export const getSessionTemplate = (id: number) => api<TemplateInput>(`/training/sessions/${id}/template`);
+export const getSessionWatch = (id: number) => api<Watch>(`/training/sessions/${id}/watch`);
+export const previewSession = (id: number, input: { role: SessionRole; blocks: Block[] }) =>
+  api<SessionPreview>(`/training/sessions/${id}/preview`, { method: "POST", json: input });
+export const getGarminExercises = () => api<GarminExercises>("/training/garmin-exercises");
 
 export const getLibrary = () => api<TrainingLibrary>("/training/templates");
 export const saveTemplate = (key: string | null, input: TemplateInput) =>

@@ -25,7 +25,7 @@ from contracts.models import Contract
 from streaks import services as streak_services
 from streaks.models import CheckIn, Level, Period, Streak
 
-from . import bank, builder, importer, library, races, season
+from . import bank, builder, importer, library, races, season, steps
 from . import blocks as blocks_lib
 from .blocks import Block, BlockError, Entry, Kind, References
 from .checks import Check, Line, Mark, WeekLines, check_plan
@@ -782,17 +782,22 @@ def update_session(session: Session, data: dict) -> Session:
         if not (data["title"] or "").strip():
             raise TrainingError("Une séance a un titre.")
         session.title = data["title"].strip()
-    if any(key in data and data[key] != getattr(session, key) for key in ("content", "duration")):
+    blocks = data.get("blocks")
+    if blocks is None and any(
+        key in data and data[key] != getattr(session, key) for key in ("content", "duration")
+    ):
         # Texte repris à la main : les blocs ne le décrivent plus.
         session.blocks = []
     for key in ("content", "duration", "hard", "time"):
-        if key in data:
+        if key in data and (blocks is None or key in ("hard", "time")):
             setattr(session, key, data[key])
     if "role" in data and data["role"] != session.role:
         if Role.RACE in (data["role"], session.role):
             raise TrainingError("Une course ne change pas de nature.")
         session.role = data["role"]
         session.sport = ROLE_SPORT[data["role"]]
+    if blocks is not None:
+        _write_blocks(session, blocks, plan_references(plan))
     target = data.get("date") or origin
     if target != origin:
         session.week = _week_of(plan, target)
@@ -825,8 +830,53 @@ def add_session(plan: Plan, data: dict) -> Session:
         hard=data.get("hard", False),
         touched=True,
     )
+    if data.get("blocks") is not None:
+        _write_blocks(session, data["blocks"], plan_references(plan))
+        session.save()
     keep_days_filled(plan, session.date)
     return session
+
+
+def _session_blocks(role: str, raw: list[dict]) -> list[Block]:
+    """Les étapes envoyées pour une séance du plan, vérifiées. Lève `TrainingError`."""
+    if ROLE_SPORT[role] in (Sport.RACE, Sport.RECOVERY):
+        raise TrainingError("Une course ou une récupération ne se décrit pas en étapes.")
+    items = [Block.of(b) for b in raw]
+    try:
+        blocks_lib.check(items, role)
+    except BlockError as exc:
+        raise TrainingError(str(exc)) from exc
+    if any(b.value_max is not None or b.reps_max is not None for b, _ in blocks_lib.expand(items)):
+        raise TrainingError("Une séance du plan est figée : pas de fourchette dans ses étapes.")
+    return items
+
+
+def _write_blocks(session: Session, raw: list[dict], refs: References) -> None:
+    """Les étapes deviennent le contenu : texte et durée s'en déduisent."""
+    items = _session_blocks(session.role, raw)
+    session.blocks = [b.to_dict() for b in items]
+    session.content = "\n".join(blocks_lib.lines(items, session.role, refs))
+    session.duration = blocks_lib.total_minutes(items, session.role, 0, refs)
+
+
+def session_watch(session: Session) -> dict:
+    """La séance telle que la montre la verra ; vide sans étapes."""
+    if not session.blocks or session.sport in (Sport.RACE, Sport.RECOVERY):
+        return {"steps": [], "warnings": []}
+    refs = plan_references(session.week.plan)
+    return steps.watch([Block.of(b) for b in session.blocks], session.role, refs)
+
+
+def preview_session(session: Session, role: str, raw: list[dict]) -> dict:
+    """Ce que donneraient ces étapes dans le plan, avec les repères du plan. N'écrit rien."""
+    items = _session_blocks(role, raw)
+    refs = plan_references(session.week.plan)
+    return {
+        "duration": blocks_lib.total_minutes(items, role, 0, refs),
+        "intensity": blocks_lib.intensity(items, role),
+        "lines": blocks_lib.lines(items, role, refs),
+        "watch": steps.watch(items, role, refs),
+    }
 
 
 @transaction.atomic

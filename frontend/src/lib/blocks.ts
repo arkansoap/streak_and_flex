@@ -1,6 +1,22 @@
 /** Vocabulaire des blocs de séance, et de quoi en créer un nouveau dans l'éditeur. */
 
-import type { BankSport, Block, BlockKind, BlockUnit, RestUnit, SessionRole, SessionTemplate, TemplateInput, TemplateUsage, Zone } from "../api/types";
+import type {
+  BankSport,
+  Block,
+  BlockKind,
+  BlockUnit,
+  Equipment,
+  RestMode,
+  RestUnit,
+  SessionRole,
+  SessionTemplate,
+  StepTarget,
+  StepType,
+  Stroke,
+  TemplateInput,
+  TemplateUsage,
+  Zone,
+} from "../api/types";
 import { durationText } from "./training";
 
 export const BANK_SPORTS: readonly BankSport[] = ["run", "bike", "swim", "strength"];
@@ -25,7 +41,78 @@ export const KIND_LABELS = {
   repeat: "Répétitions",
   exercise: "Exercice",
   text: "Texte libre",
+  group: "Groupe répété",
 } as const satisfies Record<BlockKind, string>;
+
+/* --- Vocabulaire Garmin : les mots de l'éditeur, les règles restent au serveur --- */
+
+/** Types d'étape, dans l'ordre de Garmin Connect. Vide : une étape d'effort. */
+export const STEP_LABELS = {
+  warmup: "Échauffement",
+  "": "Effort",
+  recovery: "Récupération",
+  rest: "Repos",
+  cooldown: "Retour au calme",
+  other: "Autre",
+} as const satisfies Record<StepType, string>;
+export const STEP_TYPES = Object.keys(STEP_LABELS) as StepType[];
+
+/** Cibles possibles par sport ; la première, vide, est celle que l'app choisit. */
+export const TARGETS: Record<BankSport, readonly { target: StepTarget; label: string }[]> = {
+  run: [
+    { target: "", label: "Auto (allure)" },
+    { target: "pace", label: "Allure" },
+    { target: "hr", label: "Zone cardio" },
+    { target: "none", label: "Aucune" },
+  ],
+  bike: [
+    { target: "", label: "Auto (puissance)" },
+    { target: "power", label: "Puissance" },
+    { target: "hr", label: "Zone cardio" },
+    { target: "cadence", label: "Cadence seule" },
+    { target: "none", label: "Aucune" },
+  ],
+  swim: [
+    { target: "", label: "Auto (consigne)" },
+    { target: "feel", label: "Consigne" },
+    { target: "pace", label: "Allure" },
+    { target: "none", label: "Aucune" },
+  ],
+  strength: [],
+};
+
+export const STROKES = {
+  "": "Auto (d'après l'intensité)",
+  free: "Crawl",
+  back: "Dos",
+  breast: "Brasse",
+  fly: "Papillon",
+  im: "4 nages",
+  mixed: "Nages mélangées",
+  any: "Au choix",
+  drill: "Éducatif",
+  kick: "Battements",
+} as const satisfies Record<Stroke, string>;
+
+export const EQUIPMENT = {
+  "": "Auto (d'après l'intensité)",
+  none: "Aucun",
+  pull_buoy: "Pull-buoy",
+  kickboard: "Planche",
+  paddles: "Plaquettes",
+  fins: "Palmes",
+  snorkel: "Tuba",
+} as const satisfies Record<Equipment, string>;
+
+export const REST_MODES = {
+  "": "Récup fixe",
+  sendoff: "Départ fixe",
+  lap: "Récup au bouton",
+} as const satisfies Record<RestMode, string>;
+
+/** Un bloc a-t-il un réglage Garmin choisi à la main ? Sert à ouvrir le volet d'office. */
+export const hasWatchChoice = (block: Block) =>
+  block.lap || block.target !== "" || block.cadence !== null || block.stroke !== "" || block.equipment !== "" || block.rest_mode !== "";
 
 export const UNIT_LABELS = { min: "min", s: "s", m: "m", km: "km", reps: "reps" } as const satisfies Record<BlockUnit, string>;
 export const EFFORT_UNITS: readonly BlockUnit[] = ["min", "s", "m", "km"];
@@ -55,6 +142,17 @@ const BLANK: Block = {
   set_rest: 0,
   name: "",
   note: "",
+  step: "",
+  lap: false,
+  target: "",
+  cadence: null,
+  cadence_max: null,
+  stroke: "",
+  equipment: "",
+  rest_mode: "",
+  exercise: "",
+  weight: null,
+  steps: [],
 };
 
 /** Un bloc prérempli avec des valeurs plausibles pour le sport : plus vite corrigé que saisi. */
@@ -72,14 +170,28 @@ export function newBlock(kind: BlockKind, sport: BankSport, zones: Record<BankSp
       return { ...BLANK, kind, value: 12, unit: "reps", reps: 3, rest: 30 };
     case "text":
       return { ...BLANK, kind, value: 0 };
+    case "group":
+      // Un groupe commence par ce qu'on répète le plus souvent : un effort puis une récupération.
+      if (sport === "strength") {
+        return { ...BLANK, kind, reps: 3, rest: 60, steps: [newBlock("exercise", sport, zones), newBlock("exercise", sport, zones)].map((b) => ({ ...b, reps: 1 })) };
+      }
+      return {
+        ...BLANK,
+        kind,
+        reps: 3,
+        steps: [
+          { ...newBlock("effort", sport, zones), zone: sport === "swim" ? "fast" : sport === "bike" ? "threshold" : "vma", value: sport === "swim" ? 100 : 3 },
+          { ...newBlock("effort", sport, zones), step: "recovery", value: sport === "swim" ? 50 : 2 },
+        ],
+      };
   }
 }
 
 /** Une séance neuve commence avec ce que presque toutes ont : échauffement, corps, retour au calme. */
 export function starterBlocks(sport: BankSport, zones: Record<BankSport, Zone[]>): Block[] {
   if (sport === "strength") return [newBlock("exercise", sport, zones)];
-  const warmup = newBlock("effort", sport, zones);
-  const cooldown = { ...warmup, value: sport === "swim" ? 100 : 10 };
+  const warmup: Block = { ...newBlock("effort", sport, zones), step: "warmup" };
+  const cooldown: Block = { ...warmup, step: "cooldown", value: sport === "swim" ? 100 : 10 };
   return [warmup, newBlock("repeat", sport, zones), cooldown];
 }
 

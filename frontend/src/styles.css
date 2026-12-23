@@ -601,6 +601,32 @@ ul.template-lines li::before { content: "▸"; position: absolute; left: 0; colo
 .block-zone { flex: 1 1 200px; min-width: 0; }
 .block-more summary { cursor: pointer; color: var(--text-2); }
 .block-more[open] summary { margin-bottom: 0.5rem; }
+/* Étroit (carte de séance sur téléphone) : rien ne dépasse, les champs passent à la ligne. */
+.block .field, .block .range-unit, .block .range { min-width: 0; max-width: 100%; }
+.block select.input { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+.block .range-unit { flex-wrap: wrap; }
+.block-head { flex-wrap: wrap; }
+.block-kind { min-width: 0; overflow-wrap: anywhere; }
+/* Groupe répété : ses étapes, un cran plus à droite, sur le fond de la page. */
+.blocks-nested { border-left: 3px solid var(--border); padding-left: 0.6rem; }
+.blocks-nested .block { background: var(--surface); }
+.exercise-picker { display: grid; gap: 0.4rem; min-width: 0; }
+.exercise-picker p { margin: 0; }
+ul.exercise-matches { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0; }
+/* Sur la montre : une liste numérotée comme l'écran d'une séance Garmin, répétitions décalées. */
+.watch-list { display: grid; gap: 0.3rem; margin: 0; padding: 0; counter-reset: none; min-width: 0; }
+.watch-list .watch-list { margin-top: 0.3rem; padding-left: 0.75rem; border-left: 3px solid var(--accent); }
+.watch-item { min-width: 0; }
+.watch-step { display: flex; flex-wrap: wrap; gap: 0.1rem 0.5rem; align-items: baseline; overflow-wrap: anywhere; }
+.watch-label { font-weight: 600; }
+.watch-warmup .watch-label, .watch-cooldown .watch-label, .watch-recovery .watch-label, .watch-rest .watch-label { color: var(--text-2); font-weight: 500; }
+.watch-note { flex-basis: 100%; }
+.watch-times { font-weight: 600; color: var(--accent); }
+ul.watch-warnings { margin: 0.5rem 0 0; display: grid; gap: 0.2rem; color: var(--warning); }
+.session-watch summary { cursor: pointer; color: var(--text-2); }
+.session-watch[open] summary { margin-bottom: 0.4rem; }
+.session-preview { display: grid; gap: 0.4rem; border: 1px solid var(--border); border-radius: 10px; padding: 0.6rem 0.75rem; }
+.session-preview h3, .section h3.small { margin: 0.3rem 0 0; }
 .range { border: none; padding: 0; margin: 0; display: flex; align-items: center; gap: 0.35rem; min-width: 0; }
 .range legend { font-size: 0.9rem; color: var(--text-2); padding: 0; margin-bottom: 0.3rem; }
 .range-unit { display: flex; align-items: flex-end; gap: 0.35rem; }

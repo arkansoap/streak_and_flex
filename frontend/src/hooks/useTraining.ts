@@ -10,7 +10,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect, useState } from "react";
 
 import * as trainingApi from "../api/training";
-import type { PlanPatch, PlanSettings, RaceInput, SessionInput, SpecialInput, SessionResult, TemplateInput, TrainingBrief } from "../api/types";
+import type { Block, PlanPatch, PlanSettings, RaceInput, SessionInput, SessionRole, SpecialInput, SessionResult, TemplateInput, TrainingBrief } from "../api/types";
 import { isReady } from "../lib/races";
 import { contractKeys, streakKeys, trainingKeys } from "./keys";
 
@@ -116,6 +116,29 @@ export function useTemplatePreview(input: TemplateInput) {
     retry: false,
     gcTime: 60_000,
   });
+}
+
+/** Étapes d'une séance du plan en cours d'écriture : durée, texte et montre, avec les repères du plan. */
+export function useSessionPreview(sessionId: number, input: { role: SessionRole; blocks: Block[] } | null) {
+  const settled = useDebounced(input, 350);
+  return useQuery({
+    queryKey: trainingKeys.sessionPreview(sessionId, settled),
+    queryFn: () => trainingApi.previewSession(sessionId, settled ?? { role: "run_easy", blocks: [] }),
+    enabled: settled !== null,
+    placeholderData: keepPreviousData,
+    retry: false,
+    gcTime: 60_000,
+  });
+}
+
+/** La séance telle que la montre la verra. `enabled` : chargée seulement quand on l'ouvre. */
+export function useSessionWatch(sessionId: number, enabled: boolean) {
+  return useQuery({ queryKey: trainingKeys.sessionWatch(sessionId), queryFn: () => trainingApi.getSessionWatch(sessionId), enabled });
+}
+
+/** Le catalogue d'exercices Garmin ne change pas pendant une visite : chargé une fois. */
+export function useGarminExercises(enabled = true) {
+  return useQuery({ queryKey: trainingKeys.garminExercises, queryFn: trainingApi.getGarminExercises, staleTime: Infinity, gcTime: Infinity, enabled });
 }
 
 /** La valeur, une fois qu'elle n'a plus bougé depuis `delay` ms (le `watchDebounced` de VueUse). */

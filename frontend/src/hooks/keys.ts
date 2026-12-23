@@ -60,4 +60,7 @@ export const trainingKeys = {
   racePreview: (id: number | null, input: unknown) => ["training-race-preview", id, input] as const,
   options: (id: number) => ["training", "options", id] as const,
   sessionTemplate: (id: number) => ["training", "session-template", id] as const,
+  sessionWatch: (id: number) => ["training", "session-watch", id] as const,
+  sessionPreview: (id: number, input: unknown) => ["training-session-preview", id, input] as const,
+  garminExercises: ["garmin-exercises"] as const,
 };

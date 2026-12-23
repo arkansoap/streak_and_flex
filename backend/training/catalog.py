@@ -11,8 +11,11 @@ Thibault (`Template.origin`) y sont accrochés.
 
 from __future__ import annotations
 
-from .blocks import Block, Entry, Kind
+from dataclasses import replace
+
+from .blocks import Block, Entry, Kind, Step
 from .models import LONG_TRIATHLONS, TRIATHLONS, Phase, RaceKind, Role
+from .steps import garmin_ready
 
 BASE, DEV, SPE, TAP = Phase.BASE, Phase.DEVELOP, Phase.SPECIFIC, Phase.TAPER
 TRI = sorted(TRIATHLONS)
@@ -23,10 +26,12 @@ TRAILS = [RaceKind.TRAIL, RaceKind.ULTRA]
 OFF_ROAD = [*TRAILS, RaceKind.SWIMRUN]
 SWIMRUN = [RaceKind.SWIMRUN]
 VERY_LONG = [RaceKind.ULTRA, RaceKind.LONG_ROAD]
+WARM, CALM = Step.WARMUP, Step.COOLDOWN
 
 
-def effort(value, zone, unit="min", to=None, note="", sport="") -> Block:
-    return Block(Kind.EFFORT, sport, zone, value, to, unit, note=note)
+def effort(value, zone, unit="min", to=None, note="", sport="", **more) -> Block:
+    """`more` : champs Garmin (type d'étape, nage, matériel…)."""
+    return Block(Kind.EFFORT, sport, zone, value, to, unit, note=note, **more)
 
 
 def reps(count, value, unit, zone, rest, rest_unit="s", to=None, **more) -> Block:
@@ -104,19 +109,20 @@ def swim_out(meters=100, to=200) -> Block:
 
 def run(key, title, phases, *body, races=(), warm=20, gear=(), **more) -> Entry:
     """Séance de course encadrée par son échauffement et son retour au calme."""
-    blocks = [effort(warm, "easy"), *body, effort(10, "easy")]
+    blocks = [effort(warm, "easy", step=WARM), *body, effort(10, "easy", step=CALM)]
     role = Role.RUN_QUALITY
     return Entry(f"run-{key}", role, title, blocks, list(phases), list(races), list(gear), **more)
 
 
 def bike(key, title, phases, *body, role=Role.BIKE_QUALITY, warm=(15, 20), **more) -> Entry:
-    blocks = [effort(warm[0], "easy", to=warm[1]), *body, effort(10, "easy")]
+    blocks = [effort(warm[0], "easy", to=warm[1], step=WARM), *body, effort(10, "easy", step=CALM)]
     return Entry(f"bike-{key}", role, title, blocks, list(phases), **more)
 
 
 def swim(key, title, *body, warm, drills, pre=None, phases=(), **more) -> Entry:
     """Séance à thème : les éducatifs et la pré-série préparent ce que le corps travaille."""
-    blocks = [*warm(), drills, *([pre] if pre else []), *body, swim_out()]
+    warmup = [replace(b, step=WARM) for b in warm()]
+    blocks = [*warmup, drills, *([pre] if pre else []), *body, replace(swim_out(), step=CALM)]
     return Entry(f"swim-{key}", Role.SWIM, title, blocks, list(phases), **more)
 
 
@@ -1223,49 +1229,65 @@ SWIMRUN_SESSIONS = [
     ),
 ]
 
+
+def ready(entry: Entry) -> Entry:
+    """Échauffement, retour au calme, nage et matériel posés comme sur la montre."""
+    return replace(entry, blocks=garmin_ready(entry.blocks, entry.role))
+
+
 ENTRIES: list[Entry] = [
-    *RUN_QUALITY,
-    *RUN_OTHER,
-    *BIKE_QUALITY,
-    *BIKE_OTHER,
-    *BRICKS,
-    *SWIM,
-    *STRENGTH,
-    *LONG_DISTANCE,
-    *SWIMRUN_SESSIONS,
+    ready(entry)
+    for entry in [
+        *RUN_QUALITY,
+        *RUN_OTHER,
+        *BIKE_QUALITY,
+        *BIKE_OTHER,
+        *BRICKS,
+        *SWIM,
+        *STRENGTH,
+        *LONG_DISTANCE,
+        *SWIMRUN_SESSIONS,
+    ]
 ]
 BY_KEY = {entry.key: entry for entry in ENTRIES}
 
 # Séances de dernier recours, hors banque : elles tiennent dans le plus petit créneau de leur
 # rôle, donc le constructeur a toujours quelque chose à poser, même banque vidée.
 FALLBACKS: dict[str, Entry] = {
-    Role.RUN_LONG: Entry("", Role.RUN_LONG, "Sortie longue", [effort(40, "easy", to=300)]),
-    Role.RUN_QUALITY: Entry(
-        "",
-        Role.RUN_QUALITY,
-        "Fartlek court",
-        [effort(10, "easy", to=15), reps(6, 1, "min", "10k", 1, "min", to=8), effort(10, "easy")],
-    ),
-    Role.RUN_EASY: Entry("", Role.RUN_EASY, "Footing", [effort(15, "easy", to=180)]),
-    Role.BIKE_LONG: Entry("", Role.BIKE_LONG, "Vélo long", [effort(40, "endurance", to=400)]),
-    Role.BIKE_QUALITY: Entry(
-        "",
-        Role.BIKE_QUALITY,
-        "Vélo, variations d'allure",
-        [
-            effort(10, "easy", to=20),
-            reps(4, 2, "min", "threshold", 2, "min", to=8),
-            effort(10, "easy"),
-        ],
-    ),
-    Role.BIKE_EASY: Entry("", Role.BIKE_EASY, "Vélo souple", [effort(15, "easy", to=240)]),
-    Role.SWIM: Entry("", Role.SWIM, "Natation", [effort(20, "easy", to=120)]),
-    Role.STRENGTH: Entry(
-        "",
-        Role.STRENGTH,
-        "Renfo",
-        [Block(Kind.TEXT, value=15, value_max=60, note="Gainage, squats, fentes, pompes")],
-    ),
+    role: ready(entry)
+    for role, entry in {
+        Role.RUN_LONG: Entry("", Role.RUN_LONG, "Sortie longue", [effort(40, "easy", to=300)]),
+        Role.RUN_QUALITY: Entry(
+            "",
+            Role.RUN_QUALITY,
+            "Fartlek court",
+            [
+                effort(10, "easy", to=15),
+                reps(6, 1, "min", "10k", 1, "min", to=8),
+                effort(10, "easy"),
+            ],
+        ),
+        Role.RUN_EASY: Entry("", Role.RUN_EASY, "Footing", [effort(15, "easy", to=180)]),
+        Role.BIKE_LONG: Entry("", Role.BIKE_LONG, "Vélo long", [effort(40, "endurance", to=400)]),
+        Role.BIKE_QUALITY: Entry(
+            "",
+            Role.BIKE_QUALITY,
+            "Vélo, variations d'allure",
+            [
+                effort(10, "easy", to=20),
+                reps(4, 2, "min", "threshold", 2, "min", to=8),
+                effort(10, "easy"),
+            ],
+        ),
+        Role.BIKE_EASY: Entry("", Role.BIKE_EASY, "Vélo souple", [effort(15, "easy", to=240)]),
+        Role.SWIM: Entry("", Role.SWIM, "Natation", [effort(20, "easy", to=120)]),
+        Role.STRENGTH: Entry(
+            "",
+            Role.STRENGTH,
+            "Renfo",
+            [Block(Kind.TEXT, value=15, value_max=60, note="Gainage, squats, fentes, pompes")],
+        ),
+    }.items()
 }
 
 # Semaine de la course principale : (jours avant la course, séance). Rappels courts, rien d'autre.
@@ -1311,3 +1333,5 @@ RACE_WEEK_TRI: list[tuple[int, Entry]] = [
     ),
     *RACE_WEEK_RUN[1:],
 ]
+RACE_WEEK_RUN = [(days, ready(entry)) for days, entry in RACE_WEEK_RUN]
+RACE_WEEK_TRI = [(days, ready(entry)) for days, entry in RACE_WEEK_TRI]

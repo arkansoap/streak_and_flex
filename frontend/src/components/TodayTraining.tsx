@@ -1,6 +1,6 @@
 /**
- * Bloc Entraînement de la page Aujourd'hui : les séances du jour, prêtes à valider, et celles
- * des sept derniers jours restées sans réponse. Ne rend rien sans plan en cours.
+ * Bloc Entraînement de la page Aujourd'hui : les séances du jour et celles des sept derniers
+ * jours restées sans réponse, repliées. Ne rend rien sans plan en cours.
  */
 
 import { Link } from "react-router-dom";
@@ -26,7 +26,7 @@ export function TodayTraining() {
       </div>
       <div className="sessions">
         {sessions.map((session) => (
-          <SessionCard key={session.id} session={session} plan={plan} open={session.result === "todo"} />
+          <SessionCard key={session.id} session={session} plan={plan} />
         ))}
       </div>
       {late.length > 0 && (

@@ -2,8 +2,8 @@
 
 Outil perso de motivation et de suivi de projets.
 
-L'accueil est la page **Aujourd'hui** : les streaks attendus dans la journée (validables sur
-place), ceux qui restent possibles dans la semaine, ceux déjà faits, et les événements du
+L'accueil est la page **Aujourd'hui** : les streaks attendus dans la journée (repliés, à
+déplier pour valider sur place), ceux qui restent possibles dans la semaine, ceux déjà faits, et les événements du
 jour de Google Agenda, les tâches du jour, et ce que les contrats demandent (bilan, jalon, échéance). La page
 **Streaks** liste tous les suivis, actifs ou archivés.
 

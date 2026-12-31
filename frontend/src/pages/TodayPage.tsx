@@ -11,6 +11,9 @@
  * Cocher un niveau invalide la clé ["streaks"], la liste revient avec le nouveau
  * `today_status` et la carte change de groupe d'elle-même.
  *
+ * Streaks et séances arrivent repliés : la journée se lit d'un coup d'œil,
+ * et on déplie ce qu'on veut valider.
+ *
  * La colonne de droite rassemble ce qui vient d'ailleurs : ce que les contrats demandent
  * aujourd'hui (bilan, décision, jalon, échéance, revue) et l'agenda du jour.
  */
@@ -20,7 +23,7 @@ import { Link } from "react-router-dom";
 
 import type { Streak, TodayStatus } from "../api/types";
 import { EventList } from "../components/EventList";
-import { StreakCard } from "../components/StreakCard";
+import { FoldedStreakCard } from "../components/StreakCard";
 import { TodayTraining } from "../components/TodayTraining";
 import { TaskList, TaskQuickAdd } from "../components/TaskRow";
 import { useAgenda, useGoogleStatus } from "../hooks/useAgenda";
@@ -94,7 +97,7 @@ export function TodayPage() {
               {due.length > 0 ? (
                 <div className="cards">
                   {due.map((streak) => (
-                    <StreakCard key={streak.id} streak={streak} />
+                    <FoldedStreakCard key={streak.id} streak={streak} />
                   ))}
                 </div>
               ) : (
@@ -111,7 +114,7 @@ export function TodayPage() {
               <p className="muted small">Pas attendu aujourd'hui : il reste de la marge dans la semaine.</p>
               <div className="cards">
                 {optional.map((streak) => (
-                  <StreakCard key={streak.id} streak={streak} />
+                  <FoldedStreakCard key={streak.id} streak={streak} />
                 ))}
               </div>
             </section>
@@ -122,7 +125,7 @@ export function TodayPage() {
               <h2 id="today-done">Fait</h2>
               <div className="cards">
                 {done.map((streak) => (
-                  <StreakCard key={streak.id} streak={streak} />
+                  <FoldedStreakCard key={streak.id} streak={streak} />
                 ))}
               </div>
             </section>

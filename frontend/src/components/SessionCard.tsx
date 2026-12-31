@@ -2,9 +2,9 @@
  * Une séance du plan : ce qu'il y a à faire, les quatre réponses, et, une fois ouverte,
  * de quoi la déplacer, la modifier ou la retirer.
  *
- * Même composant sur la page Aujourd'hui (`open` d'office : on est là pour répondre) et dans
- * la semaine (fermé : on parcourt). Les règles restent au serveur : il refuse de toucher à
- * une séance déjà traitée, l'interface se contente de ne pas proposer les boutons.
+ * Même composant sur la page Aujourd'hui et dans la semaine, toujours fermé au départ. Les
+ * règles restent au serveur : il refuse de toucher à une séance déjà traitée, l'interface se
+ * contente de ne pas proposer les boutons.
  */
 
 import type { FormEvent } from "react";
@@ -22,7 +22,6 @@ import { RESULTS, ROLES, SPORTS, durationText } from "../lib/training";
 interface Props {
   session: TrainingSession;
   plan: Pick<TrainingPlan, "streak" | "start_date" | "end_date">;
-  open?: boolean;
   /** Montre le jour : utile hors de la vue semaine (séances en retard). */
   showDate?: boolean;
 }
@@ -30,8 +29,8 @@ interface Props {
 /** Les modes du bas de carte s'excluent : une seule valeur plutôt que trois booléens. */
 type Mode = "none" | "move" | "edit" | "swap" | "delete";
 
-export function SessionCard({ session, plan, open: initiallyOpen = false, showDate = false }: Props) {
-  const [open, setOpen] = useState(initiallyOpen);
+export function SessionCard({ session, plan, showDate = false }: Props) {
+  const [open, setOpen] = useState(false);
   const sport = SPORTS[session.sport];
   const result = RESULTS[session.result];
   const moved = session.date !== session.planned_date;
